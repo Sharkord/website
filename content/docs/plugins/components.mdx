@@ -12,6 +12,18 @@ For hooks that should stay active across views, export a [background component](
 
 | Slot               | Props                        | Where it renders                                                       |
 | ------------------ | ---------------------------- | ---------------------------------------------------------------------- |
+| `MESSAGE_AUTHOR` | `{ messageId, channelId, userId, pluginId }` | Beside the author of the first message in a group |
+| `MESSAGE_BEFORE_CONTENT` | `{ messageId, channelId }` | Above each message body |
+| `CATEGORY_HEADER` | `{ categoryId }` | Beside the category name in the channel list |
+| `CHANNEL_BANNER` | `{ channelId }` | Below the chat header, outside the scrolling message list |
+| `CHANNEL_EMPTY_STATE` | `{ channelId }` | Inside a chat with no messages |
+| `USER_PROFILE` | `{ userId }` | Below the bio in the profile dialog and user popover |
+| `USER_CONTROLS` | `{ userId }` | Beside the signed-in user's microphone and sound controls |
+| `VOICE_CHANNEL_HEADER` | `{ channelId }` | Beside the voice channel title |
+| `VOICE_OVERLAY` | `{ channelId }` | Over the voice stage, including when the channel is empty |
+| `COMPOSER_ABOVE` | `{ channelId, parentMessageId? }` | Above the composer, including in threads |
+| `MEMBER_LIST_HEADER` | none | Beside the member count in the right sidebar |
+| `SERVER_DROPDOWN` | none | In the server menu before the server list and disconnect controls |
 | `CONNECT_SCREEN`   | none                         | Below the logo and server name on the connect screen                   |
 | `HOME_SCREEN`      | none                         | The screen a user lands on after connecting                            |
 | `CHAT_ACTIONS`     | `{ channelId }`              | The chat input area, next to the existing buttons                      |
@@ -19,6 +31,7 @@ For hooks that should stay active across views, export a [background component](
 | `MESSAGE_FOOTER`   | `{ messageId, channelId }`   | Under a message, below its reactions and above its attachments         |
 | `MEMBER_LIST_ITEM` | `{ userId }`                 | Each row of the member list in the right sidebar                       |
 | `USER_POPOVER`     | `{ userId }`                 | The card that opens when a user is clicked                             |
+| `CHANNEL_LIST_ITEM` | `{ channelId }` | Beside each text or voice channel name in the left sidebar |
 | `CHANNEL_HEADER`   | `{ channelId }`              | The channel's top bar, before the pinned-messages button               |
 | `TOPBAR_RIGHT`     | none                         | The right side of the top bar                                          |
 | `FULL_SCREEN`      | none                         | Deprecated, use [pages](#full-screen-pages). A full-screen view, with one sidebar button labelled with your plugin id |
@@ -26,6 +39,10 @@ For hooks that should stay active across views, export a [background component](
 | `VOICE_CONTROLS`   | `{ channelId }`              | The voice connection panel, beside the camera and screen buttons. Only while connected |
 | `VOICE_USER_CARD`  | `{ channelId, userId }`      | The top left corner of each user's card in the voice grid              |
 | `VOICE_USER_ROW`   | `{ channelId, userId }`      | Each user row under a voice channel in the sidebar, after the name     |
+
+Sharkord groups consecutive messages under one author line. `MESSAGE_AUTHOR` receives the first message's ID. For plugin messages, `userId` is null and `pluginId` identifies the author. Use `MESSAGE_BEFORE_CONTENT` or `MESSAGE_FOOTER` for something that belongs to each individual message.
+
+`CHANNEL_BANNER` and `CHANNEL_EMPTY_STATE` appear in channel chats and DMs. Threads keep their own header and empty state. `COMPOSER_ABOVE` receives the thread's root message ID as `parentMessageId` when replying in a thread. Keep `VOICE_OVERLAY` content small and non-interactive so the controls beneath it stay usable.
 
 A plugin can fill several slots, and each slot takes a list of components. Several plugins can fill the same slot, and you cannot control the order.
 
@@ -72,7 +89,7 @@ Props are **ids only**. Anything else about a message or a user is a lookup you 
 
 ### Message Components
 
-Slots render under every message. To render something **as part of your own messages**, such as a poll with buttons, export `messageComponents` from your client bundle and attach them when you [send the message](./messages#message-components):
+`MESSAGE_FOOTER` renders under every message. To render something **as part of your own messages**, such as a poll with buttons, export `messageComponents` from your client bundle and attach them when you [send the message](./messages#message-components):
 
 ```tsx
 // src/client/index.ts
