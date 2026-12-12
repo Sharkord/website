@@ -23,6 +23,29 @@ import {
 
 The module reads `window.__SHARKORD_STORE__` when it loads, so it only works inside a plugin bundle Sharkord served.
 
+### Background component
+
+Export a single React component named `Background` from your client entry point to keep hooks active while the user switches channels, opens settings or leaves your plugin page. For example, a notification can open your tasks page even when the user is reading chat.
+
+```tsx
+// src/client/index.ts
+import {
+  actions,
+  useNotificationClick,
+  type TPluginBackground,
+} from "@sharkord/plugin-sdk/client";
+
+export const Background: TPluginBackground = () => {
+  useNotificationClick(() => actions.openPluginPage("tasks"));
+
+  return null;
+};
+```
+
+Call `ctx.ui.enable()` on the server. Sharkord mounts one instance per connected client with `USE_PLUGINS` and access to the `background` component. You can set a default requirement with `PluginSlot.BACKGROUND`. Use the named export directly and leave it out of the `components` map.
+
+The component unmounts on disconnect, loss of access or plugin unload. Reconnecting, restoring access or reloading the plugin starts a fresh instance. Put timers and external listeners in `useEffect` and return a cleanup function. Sharkord's hooks clean up their own subscriptions. React Strict Mode can run effect setup and cleanup an extra time during development.
+
 ### Reading State
 
 Read the store for what the whole app knows. For what a component's own position implies, use the [props its slot passes](./components#slot-props): `selectedChannelId` is the wrong answer inside a thread, and nothing here says which message or member a row belongs to.
