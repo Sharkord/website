@@ -36,7 +36,7 @@ The SDK, UI package and builder are not on npm yet. `bun create` runs `bun run s
   "description": "Does something useful.",
   "homepage": "https://example.com",
   "logo": "https://example.com/logo.png",
-  "sdkVersion": 2,
+  "sdkVersion": 3,
   "version": "0.0.1"
 }
 ```
@@ -47,7 +47,7 @@ The SDK, UI package and builder are not on npm yet. `bun create` runs `bun run s
 
 ### 3. Declare the Contract
 
-One type describes what your plugin exposes, and both halves import it. See [Contract](./contract).
+One type describes what your plugin exposes, and both halves import it. See [Contract](/docs/plugins/contract).
 
 ```ts
 // src/types.ts
@@ -132,7 +132,7 @@ A new plugin folder shows up in the server settings without a restart. Enable pl
 
 ### 6. Publish
 
-See [Marketplace](./marketplace).
+See [Marketplace](/docs/plugins/marketplace).
 
 ### Things That Will Bite You
 
@@ -144,6 +144,6 @@ See [Marketplace](./marketplace).
 
 ### Next
 
-- [Commands](./commands) and [Actions](./actions) for behavior
-- [Components](./components) and [Client SDK](./client-sdk) for UI
-- [Marketplace](./marketplace) to publish it
+- [Commands](/docs/plugins/server/commands) and [Actions](/docs/plugins/server/actions) for behavior
+- [Components](/docs/plugins/client/components) and [Client SDK](/docs/plugins/client/basics) for UI
+- [Marketplace](/docs/plugins/marketplace) to publish it

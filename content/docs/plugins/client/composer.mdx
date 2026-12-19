@@ -1,0 +1,70 @@
+---
+title: Composer
+description: Read and edit the message draft and its attachments.
+icon: PenLine
+---
+
+Use `useComposer(channelId, parentMessageId)` inside a `CHAT_ACTIONS` or `COMPOSER_ABOVE` component. Pass both IDs from the slot props. A channel and a thread can be open side by side, each with its own selection and draft. Direct messages use their channel ID.
+
+```tsx
+import { useComposer } from "@sharkord/plugin-sdk/client";
+import { useCallback } from "react";
+
+type Props = { channelId: number; parentMessageId?: number };
+
+export const InsertGreeting = ({ channelId, parentMessageId }: Props) => {
+  const { isAvailable, insertText, focus } = useComposer(channelId, parentMessageId);
+
+  const insert = useCallback(() => {
+    insertText("Hello! ");
+    focus();
+  }, [insertText, focus]);
+
+  return <button disabled={!isAvailable} onClick={insert}>Insert greeting</button>;
+};
+```
+
+- `text` and `isEmpty` update as the user edits the draft. The plain text omits formatting. Use `isEmpty` to check for content such as embedded nodes.
+- `insertText(text)` inserts at the cursor or replaces the selection. `setText(text)` replaces the entire draft, including formatting. Both treat markup as literal text and support line breaks.
+- `clear()` removes the draft text and leaves attached files alone. `focus()` returns focus to the editor. None of these methods sends a message.
+
+Outside the matching composer, or while editing is disabled, `isAvailable` is false, `text` is empty, `isEmpty` is true and the text controls do nothing. The hook requires a Sharkord client that supports composer access.
+
+Drafts can contain private, unsent messages. Keep processing local unless the user explicitly chooses to share the text. The hook does not expose saved drafts from other conversations.
+
+#### Attachments
+
+The same `useComposer` hook tracks files added by the user or a plugin. Uploading a file sends it to the server immediately. The user can review it in the native preview before sending the message.
+
+```tsx
+import { useComposer } from "@sharkord/plugin-sdk/client";
+import { useCallback } from "react";
+
+type Props = { channelId: number; parentMessageId?: number };
+
+export const AttachReport = ({ channelId, parentMessageId }: Props) => {
+  const { addAttachment, attachments, isAvailable, isUploading } =
+    useComposer(channelId, parentMessageId);
+
+  const attach = useCallback(async () => {
+    const file = new File(["Report contents"], "report.txt", {
+      type: "text/plain",
+    });
+
+    await addAttachment(file);
+  }, [addAttachment]);
+
+  return (
+    <button disabled={!isAvailable || isUploading} onClick={attach}>
+      Attach report ({attachments.length} files)
+    </button>
+  );
+};
+```
+
+- `addAttachment(file)` accepts a browser `File` and resolves to `true` when attached. It resolves to `false` if unavailable, rejected, removed during upload or unsuccessful. The same upload permissions, DM settings and file limits apply as in Sharkord's file picker.
+- `attachments` lists files in preview order. Each entry has an `id`, `name`, `size` in bytes and optional `progress` from 0 to 100. When the upload completes, the ID changes and `progress` disappears. The hook exposes no file contents, storage paths or preview URLs.
+- `isUploading` stays true while any files are pending. Attachment controls remain available while the text editor is temporarily disabled during uploads.
+- `removeAttachment(id)` removes one file using its current ID. `clearAttachments()` removes all files and keeps the text. Removed uploads can finish in the background, but their results are discarded.
+
+These methods affect only the composer hosting the slot.

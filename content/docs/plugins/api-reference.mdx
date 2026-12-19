@@ -14,34 +14,44 @@ Plugin SDK version **2**. Everything here is experimental and can change between
 | ----------------------------------------------- | ------------------------------------------------------- |
 | `PluginContext`, `UnloadPluginContext`, `UpgradePluginContext` | The context types passed to each lifecycle function |
 | `PluginModule`, `TUpgradeInfo`                  | The shape of a plugin's server entry                     |
-| `TPluginContract`                               | The [contract](./contract) both halves share             |
-| `Permission`, `ChannelPermission`, `ChannelType` | Enums used by `requires`, `ctx.permissions` and `ctx.channels` |
-| `TConsumeOptions`, `TVoiceConsumerHandle`        | [Voice](./voice) consumer types                          |
-| `PluginSlot`, `TPluginSlotProps`                | The [component slots](./components#slots) enum, and what each one passes |
-| `FileSaveType`, `MessageSaveType`               | Payload discriminators for the [hooks](./hooks)          |
+| `TPluginApi`, `TPluginApiInfo`, `TPluginApiChange` | Server plugin API, discovery and availability types |
+| `TPluginTask` | Interval or cron schedule and callback for [scheduled tasks](/docs/plugins/server/tasks) |
+| `TPluginContract`                               | The [contract](/docs/plugins/contract) both halves share             |
+| `Permission`, `ChannelPermission`, `ChannelType` | Enums used by `requiresNativePermission`, `ctx.permissions` and `ctx.channels` |
+| `TConsumeOptions`, `TVoiceConsumerHandle`        | [Voice](/docs/plugins/server/voice) consumer types                          |
+| `PluginSlot`, `TPluginSlotProps`                | The [component slots](/docs/plugins/client/components#slots) enum, and what each one passes |
+| `FileSaveType`, `MessageSaveType`               | Payload discriminators for the [hooks](/docs/plugins/server/hooks)          |
 | `PLUGIN_SDK_VERSION`                            | The SDK version this build targets                       |
-| `ServerEvent`, `EventPayloads`                  | [Event](./events) names and payloads                     |
-| `TCommandArg`, `TInvokerContext`                | [Command](./commands#the-invoker) argument and invoker types |
-| `TPluginSettingDefinition`, `PluginSettings`    | [Settings](./settings) types                             |
-| `TCreateStreamOptions`, `TExternalStreamHandle` | [Voice](./voice) stream types                            |
+| `ServerEvent`, `EventPayloads`                  | [Event](/docs/plugins/server/events) names and payloads                     |
+| `TCommandArg`, `TInvokerContext`                | [Command](/docs/plugins/server/commands#the-invoker) argument and invoker types |
+| `TPluginSettingDefinition`, `PluginSettings`    | [Settings](/docs/plugins/server/settings) types                             |
+| `TCreateStreamOptions`, `TExternalStreamHandle` | [Voice](/docs/plugins/server/voice) stream types                            |
 | mediasoup types                                 | `Router`, `Producer`, `PlainTransport`, `RtpParameters`, and others, re-exported |
 
 `@sharkord/plugin-sdk/client` (browser):
 
 | Export                                     | What it is                                        |
 | ------------------------------------------ | ------------------------------------------------- |
-| `createCallAction`                         | Typed caller for your own [actions](./actions)    |
+| `createCallAction`                         | Typed caller for your own [actions](/docs/plugins/server/actions)    |
 | `useCanUseAction`, `useCanUseCommand`      | Whether this user may call one, for disabling UI  |
 | `useStoreSelector`                         | Reads a slice of Sharkord's state                 |
 | `usePush`                                  | Receives what `ctx.push` sent                     |
-| `usePlaybackDeviceId`                      | The user's chosen audio output, for `setSinkId`   |
+| `usePermission`                            | Whether this user holds one of your [plugin permissions](/docs/plugins/permissions) |
+| `useChannelPermission`                     | Whether this user holds a channel permission      |
+| `useClientEvent`                           | Live [client events](/docs/plugins/client/events) while mounted |
+| `useComposer`                              | Reads and edits the [draft](/docs/plugins/client/composer) of a composer slot |
+| `useDialog`, `useToast`                    | [Dialogs, confirmations and toasts](/docs/plugins/client/dialogs-and-toasts) owned by your plugin |
+| `useAudio`                                 | Plays a [local sound](/docs/plugins/client/voice-and-audio) |
+| `useVoiceControls`, `useVoiceDevices`      | [Voice controls and audio devices](/docs/plugins/client/voice-and-audio) |
 | `useUserData`                              | Per-user storage for the signed-in user           |
-| `useHotkey`                                | Registers an action the user can bind a [hotkey](./client-sdk#hotkeys) to |
+| `useSettings`                              | The plugin's [public settings](/docs/plugins/client/basics#public-settings), live |
+| `useHotkey`                                | Registers an action the user can bind a [hotkey](/docs/plugins/client/hotkeys) to |
 | `useHotkeyBinding`                         | The key bound to one of your actions, and the props for `HotkeyInput` from `@sharkord/ui` |
+| `UserPicker`, `ChannelPicker`, `RolePicker` | Searchable [pickers](/docs/plugins/client/pickers) for an ID |
 | `actions`                                  | Sharkord's own client actions                     |
 | `TPluginComponentsMapBySlotId`, `TPluginTabs`, `TPluginStoreState` | The types your client entry exports and reads |
-| `TPluginHotkeyAction`, `TPluginHotkeyBinding`, `TPluginHotkeyPhase` | The [hotkey](./client-sdk#hotkeys) types |
-| `TPluginMessageComponentsMap`, `TPluginMessageComponentProps` | The type of a `messageComponents` export, and what each [message component](./components#message-components) receives |
+| `TPluginHotkeyAction`, `TPluginHotkeyBinding`, `TPluginHotkeyPhase` | The [hotkey](/docs/plugins/client/hotkeys) types |
+| `TPluginMessageComponentsMap`, `TPluginMessageComponentProps` | The type of a `messageComponents` export, and what each [message component](/docs/plugins/client/message-rendering#message-components) receives |
 
 ### Plugin Lifecycle
 
@@ -53,37 +63,46 @@ export const onUpgrade = async (ctx: UpgradePluginContext, info: TUpgradeInfo) =
 
 `onLoad` is required. `onUnload` is optional today and warns when missing, and will be required in a future SDK version. `onUpgrade` runs before `onLoad`, only when the installed version differs from the last one that ran.
 
-The unload context is a subset: `path`, `dataPath`, `logger`, `voice`, `messages`, `storage`, `ui`, and the deprecated log aliases. Registration namespaces are absent, because unregistering is automatic. The upgrade context is smaller still: `pluginId`, `path`, `dataPath` and `logger`.
+The unload context is a subset: `path`, `dataPath`, `logger`, `voice`, `messages`, `storage`, `ui`, and the deprecated log aliases. Registration namespaces are absent, because unregistering is automatic. The upgrade context is smaller still: `pluginId`, `path`, `dataPath`, `logger` and a `signal` aborted when `onUpgrade` times out.
 
 ### `PluginContext`
 
 | Member                                                        | Notes                                             |
 | ------------------------------------------------------------- | ------------------------------------------------- |
 | `pluginId`                                                    | Your plugin's id                                  |
+| `signal`                                                      | Aborted on unload or a failed load. [Stopping work](/docs/plugins/overview#stopping-work) |
 | `path`                                                        | The plugin folder. Rewritten on every update      |
 | `dataPath`                                                    | Durable storage. Survives updates, removed with the plugin |
 | `logger.log / debug / error`                                  | Writes to the plugin log shown in the interface   |
 | `log / debug / error`                                         | Deprecated aliases of the above                   |
-| `events.on / off`                                             | `on` returns an unsubscribe. [Events](./events)   |
-| `commands.register(command)`                                  | `ephemeral` answers the invoker alone. [Commands](./commands) |
-| `actions.register(action)`                                    | [Actions](./actions)                              |
-| `settings.register(definitions)`                              | Async, returns `{ get, set }`. [Settings](./settings) |
-| `messages.send / edit / setComponents / delete / get / list / pin / unpin / react / unreact` | Async. [Messages](./messages). `send` takes `components`, `send` and `edit` take `previews` |
-| `users.list / get / ban / unban / kick`                       | Async. [Data](./data)                             |
-| `roles.list / get / create / update / assign / remove`        | Async. [Data](./data)                             |
-| `permissions.userCan / userCanInChannel`                      | Async. [Data](./data)                             |
-| `channels.list / get / create / update / delete / reorder`    | Async. [Data](./data)                             |
-| `invites.create`                                              | Async. [Data](./data#invites)                     |
-| `emojis.create / delete`                                      | Async. [Data](./data#emojis)                      |
-| `categories.list / get / create / update / delete`            | Async. [Data](./data)                             |
-| `files.getPath(fileId)`                                       | Async. Where a stored file is on disk. [Messages](./messages#reading-attachments) |
-| `storage.get / set / delete / list`                           | Async, server-wide key value. [Data](./data#storage) |
-| `userData.get / set / delete`                                 | Async, per user. [Data](./data)                   |
-| `push.toUser / toUsers / toAll / toVoiceChannel`              | Server to client. [Client SDK](./client-sdk)      |
-| `hooks.onBeforeMessageSave / onBeforeFileSave / onBeforeChannelCreate / onBeforeChannelDelete / onBeforeReaction / onBeforeProfileUpdate / onBeforeVoiceJoin / onBeforeLogin` | [Hooks](./hooks) |
-| `http.register / get / post / patch / delete / options`       | [HTTP routes](./http)                             |
-| `voice.getRouter / createWebRtcTransport / getListenInfo / getState / getProducers / createStream / consume / react / move / disconnect / setServerMute` | [Voice](./voice) |
-| `ui.enable(requirements?) / disable()`                        | Whether your [components](./components) are rendered |
+| `api.expose / get / list / onChange / on / emit` | Server-only calls, discovery and events. [Plugin interoperability](/docs/plugins/server/interoperability) |
+| `tasks.register(task)` | Schedules recurring work and returns a cancellation function. [Scheduled tasks](/docs/plugins/server/tasks) |
+| `events.on / off`                                             | `on` returns an unsubscribe. [Events](/docs/plugins/server/events)   |
+| `commands.register(command)`                                  | `ephemeral` answers the invoker alone. [Commands](/docs/plugins/server/commands) |
+| `actions.register(action)`                                    | [Actions](/docs/plugins/server/actions)                              |
+| `settings.register(definitions)`                              | Async, returns `{ get, set }`. [Settings](/docs/plugins/server/settings) |
+| `messages.send / edit / setComponents / delete / deleteMany / get / list / search / searchPage / pin / unpin / react / unreact` | Async. [Messages](/docs/plugins/server/messages). `send` takes `components`, `send` and `edit` take `previews`, `search` takes a `userId` to search as that user, `list` filters by `authorId`, `pluginAuthorId`, `pinned`, `hasFiles` and pages forward with `after` |
+| `dms.onMessage / send / list / get` | Users message the plugin, `send` opens the conversation if needed, `list` and `get` find existing ones. [Messages](/docs/plugins/server/messages#direct-messages) |
+| `notifications.send(userIds, notification)`                   | Async, online users only. [Data](/docs/plugins/server/data#notifications) |
+| `threads.list / get / follow / unfollow`                       | Async, `list` and `get` take a `userId`. [Threads](/docs/plugins/server/threads) |
+| `users.list / get / ban / unban / kick`                       | Async. [Data](/docs/plugins/server/data)                             |
+| `roles.list / get / create / update / assign / remove`        | Async. [Data](/docs/plugins/server/data)                             |
+| `permissions.register / has / requiresPermission` | [Plugin permissions](/docs/plugins/security#plugin-permissions) |
+| `permissions.userCan / userCanInChannel`                      | Async. [Data](/docs/plugins/server/data)                             |
+| `channels.list / get / create / update / delete / reorder`    | Async. [Data](/docs/plugins/server/data)                             |
+| `channels.getPermissions / setPermissions / clearPermissions` | Async, role or user overrides. [Data](/docs/plugins/server/data#channel-permissions) |
+| `invites.create`                                              | Async. [Data](/docs/plugins/server/data#invites)                     |
+| `emojis.create / delete`                                      | Async. [Data](/docs/plugins/server/data#emojis)                      |
+| `categories.list / get / create / update / delete`            | Async. [Data](/docs/plugins/server/data)                             |
+| `server.getSettings`                                          | Async, the public server settings. [Data](/docs/plugins/server/data#server-settings) |
+| `files.getPath(fileId)`                                       | Async. Where a stored file is on disk. [Messages](/docs/plugins/server/messages#reading-attachments) |
+| `storage.get / set / update / delete / list`                  | Async, server-wide key value. [Data](/docs/plugins/server/data#storage) |
+| `userData.get / set / update / delete`                        | Async, per user. [Data](/docs/plugins/server/data)                   |
+| `push.toUser / toUsers / toAll / toVoiceChannel / toChannel / toPermission` | Server to client. [Client SDK](/docs/plugins/client/basics), [audiences](/docs/plugins/server/data#pushing-to-clients) |
+| `hooks.onBeforeMessageSave / onBeforeMessageDelete / onBeforeFileSave / onBeforeChannelCreate / onBeforeChannelDelete / onBeforeReaction / onBeforeProfileUpdate / onBeforeVoiceJoin / onBeforeLogin` | [Hooks](/docs/plugins/server/hooks) |
+| `http.register / get / post / patch / delete / options`       | [HTTP routes](/docs/plugins/server/http)                             |
+| `voice.getRouter / createWebRtcTransport / getListenInfo / getState / getProducers / createStream / consume / react / move / disconnect / setServerMute` | [Voice](/docs/plugins/server/voice) |
+| `ui.enable(requirements?) / disable()`                        | Whether your [components](/docs/plugins/client/components) are rendered |
 
 ### Limits and Defaults
 
@@ -107,12 +126,14 @@ The unload context is a subset: `path`, `dataPath`, `logger`, `voice`, `messages
 | Entries returned by `storage.list`       | 100 by default, 1000 at most             |
 | Roles on a server                        | 100                                      |
 | Hook reject reason                       | 200 characters                           |
-| Capability types an admin can restrict   | commands, actions, components, HTTP routes |
+| Capability types an admin can restrict   | named permissions, UI components, notifications |
 | Messages returned by `messages.list`     | 100                                      |
+| Messages per `search` or `searchPage` call   | 25                                       |
+| Threads per `threads.list` call          | 100                                      |
 | Voice consumers per plugin               | unlimited; closed on unload              |
 | Permission to run commands and actions   | `USE_PLUGINS`                            |
 | Permission to install and toggle plugins | `MANAGE_PLUGINS`                         |
-| Permission to change capability access   | `MANAGE_PLUGIN_PERMISSIONS`              |
+| Permission to manage plugin grants   | `MANAGE_PLUGIN_PERMISSIONS`              |
 
 ### Manifest
 
@@ -124,7 +145,7 @@ The unload context is a subset: `path`, `dataPath`, `logger`, `voice`, `messages
   "description": "Does something useful.",
   "homepage": "https://example.com",
   "logo": "https://example.com/logo.png",
-  "sdkVersion": 2,
+  "sdkVersion": 3,
   "version": "0.0.1"
 }
 ```

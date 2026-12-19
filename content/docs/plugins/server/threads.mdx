@@ -1,0 +1,62 @@
+---
+title: Threads
+description: List threads, read who is in them, and follow them for users.
+icon: MessagesSquare
+---
+
+A thread is a message with replies. Replies are ordinary messages with a `parentMessageId`, so you send one with [`messages.send`](/docs/plugins/server/messages) and read them with `messages.list`. `ctx.threads` covers what is specific to the thread itself: finding them, who takes part, and who follows them.
+
+### Listing Threads
+
+```ts
+const threads = await ctx.threads.list({ channelId, limit: 10 });
+
+for (const { message, lastReplyAt } of threads) {
+  ctx.logger.log(message.id, message.replyCount, new Date(lastReplyAt));
+}
+```
+
+Threads come newest activity first, ordered by their latest reply. A message nobody replied to is not a thread and is not listed. `message` is the parent, with `replyCount` and `replyUserIds` filled in. `limit` defaults to 100, which is also the most a page holds.
+
+To page, pass the last thread you got as `before`:
+
+```ts
+const next = await ctx.threads.list({ channelId, before: threads.at(-1) });
+```
+
+The page starts from the time that thread had when you read it, so a reply landing between two pages never repeats a thread. A thread that gets a reply while you page moves to the top, which you have already read, so read the first page again when you need everything current.
+
+### Reading a Thread
+
+```ts
+const thread = await ctx.threads.get(parentMessageId);
+
+if (thread) {
+  ctx.logger.log(thread.participantIds, thread.followerIds);
+}
+```
+
+`participantIds` are the users who replied, `followerIds` the users who follow it. `get` returns `undefined` when the message does not exist, is a reply, or has no replies yet.
+
+Both `list` and `get` take a `userId`, which narrows them to what that user can see, the same as [every read](/docs/plugins/server/messages#reading-as-a-user). Pass it whenever the result is shown to someone.
+
+### Following
+
+```ts
+await ctx.threads.follow(parentMessageId, userId);
+await ctx.threads.unfollow(parentMessageId, userId);
+```
+
+Following is what puts a thread in a user's list and counts its unread replies. It does the same as the user pressing follow: the user's client updates right away, and replies already there count as read. Both calls are safe to repeat.
+
+The user must be able to see the channel, otherwise the call fails with `Thread not found`, the same as for a message that does not exist. Only the parent can be followed, never a reply.
+
+### Events
+
+| Event               | Payload                                                    |
+| ------------------- | ---------------------------------------------------------- |
+| `thread:created`    | `{ parentMessageId, channelId, replyId, userId, pluginId }` |
+| `thread:followed`   | `{ parentMessageId, channelId, userId }`                    |
+| `thread:unfollowed` | `{ parentMessageId, channelId, userId }`                    |
+
+See [Events](/docs/plugins/server/events#threads). As with every event, nothing is reported for threads in a direct message.

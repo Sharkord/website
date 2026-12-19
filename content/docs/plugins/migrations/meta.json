@@ -1,0 +1,10 @@
+{
+  "title": "Migrations",
+  "icon": "CircleArrowUp",
+  "defaultOpen": false,
+  "pages": [
+    "index",
+    "ai",
+    "v3"
+  ]
+}

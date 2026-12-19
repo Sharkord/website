@@ -1,0 +1,75 @@
+---
+title: Pickers
+description: Let users pick a user, channel or role with Sharkord's own searchable pickers.
+icon: ListFilter
+---
+
+`UserPicker`, `ChannelPicker` and `RolePicker` are the pickers Sharkord uses itself. Each opens a searchable list, keeps up with the server as users, channels and roles change, and follows the user's theme, so you never ask anyone to paste an ID.
+
+```tsx
+import { ChannelPicker, RolePicker } from "@sharkord/plugin-sdk/client";
+import { useState } from "react";
+
+export const ReportSettings = () => {
+  const [channelId, setChannelId] = useState<number | null>(null);
+  const [roleIds, setRoleIds] = useState<number[]>([]);
+
+  return (
+    <>
+      <ChannelPicker value={channelId} onChange={setChannelId} />
+      <RolePicker multiple value={roleIds} onChange={setRoleIds} />
+    </>
+  );
+};
+```
+
+| Picker          | Lists by default                                              |
+| --------------- | ------------------------------------------------------------- |
+| `UserPicker`    | Every user with their avatar, banned users and yourself included. Deleted accounts are left out |
+| `ChannelPicker` | Text and voice channels the signed-in user can see, no DMs    |
+| `RolePicker`    | Every role, with its color                                    |
+
+The defaults are deliberately broad. Narrow them with `filter`.
+
+### Props
+
+| Prop          | Type                                 | Notes |
+| ------------- | ------------------------------------ | ----- |
+| `value`       | `number \| null`, or `number[]` with `multiple` | The picked ID, `null` for none |
+| `onChange`    | `(id: number \| null) => void`, or `(ids: number[]) => void` with `multiple` | |
+| `multiple`    | `boolean`                            | Pick several. Stays open while the user ticks items |
+| `filter`      | `(item) => boolean`                  | Gets the whole user, channel or role |
+| `required`    | `boolean`                            | Drops the None entry, so a single picker cannot be cleared |
+| `disabled`    | `boolean`                            | |
+| `placeholder` | `string`                             | Replaces the None label, for example "Everyone" |
+| `id`          | `string`                             | Set on the button, so `<label htmlFor>` points at it |
+| `aria-label`  | `string`                             | For a picker with no visible label |
+| `className`   | `string`                             | Sizes the trigger |
+
+### Filtering
+
+`filter` receives the same objects `useStoreSelector` gives you, so any field can decide:
+
+```tsx
+import { ChannelPicker, ChannelType, RolePicker, UserPicker } from "@sharkord/plugin-sdk/client";
+
+const OWNER_ROLE_ID = 1;
+
+const isVoice = (channel) => channel.type === ChannelType.VOICE;
+const isBanned = (user) => user.banned;
+const isAssignable = (role) => role.id !== OWNER_ROLE_ID;
+
+<ChannelPicker required value={channelId} onChange={setChannelId} filter={isVoice} />
+<UserPicker value={userId} onChange={setUserId} filter={isBanned} placeholder="Pick someone to unban" />
+<RolePicker multiple value={roleIds} onChange={setRoleIds} filter={isAssignable} />
+```
+
+Declare the filter outside the component, or wrap it in `useCallback`, so the list is not rebuilt on every render.
+
+An ID that is already picked stays listed even when the filter hides it, so the user can still unpick it. An ID that no longer exists, or that the signed-in user cannot see, shows as Unknown and stays in `value` until the user changes it, so saving a form never drops it silently.
+
+### Where They Work
+
+Like the hooks, the pickers use Sharkord's own state, so they only work inside a component Sharkord renders: a slot, a page, a dialog or a message renderer. Rendering one into a React root you created yourself fails.
+
+They only list what the signed-in user can see, so check IDs again on the server before acting on them.

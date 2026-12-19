@@ -7,14 +7,14 @@ icon: Wrench
 A plugin is a folder of JavaScript that Sharkord loads into the server and, optionally, into every user's browser. Plugins add commands, buttons and whole screens, react to events, intercept writes before they happen, expose HTTP endpoints, moderate users, and push audio and video into voice channels.
 
 <Alert type="attention" title="Experimental">
-  The plugin SDK is version 2 and still moving. Expect breaking changes between
-  releases; a plugin's `sdkVersion` must match the server exactly or it will not
-  load.
+  The plugin SDK is version 3 and still moving. Expect breaking changes between
+  releases. The server requires an exact `sdkVersion` match.
+  [Review the v2 migration](/docs/plugins/security#migrating-from-sdk-v2) before upgrading a server with custom plugin grants.
 </Alert>
 
 <Alert type="attention" title="Security warning">
   A plugin runs with the full privileges of the server process and of every
-  user's browser session. Read [Security](./security) before installing
+  user's browser session. Read [Security](/docs/plugins/security) before installing
   anything.
 </Alert>
 
@@ -68,6 +68,20 @@ Each of the three is given 30 seconds. Throwing in `onLoad` or `onUpgrade` stops
 
 `onUnload` is optional for now: a plugin without one loads, and the server logs a warning saying it will be required in a future SDK version. Write it anyway. Commands, actions, events, settings, hooks, and HTTP routes are unregistered for you, but timers, sockets, and voice streams you started are not. A leaked timer survives a reload and fires against the next load.
 
+### Stopping Work
+
+`ctx.signal` is aborted when the plugin unloads, before `onUnload` runs, and when a load fails, `onLoad` running past its 30 seconds included. Hand it to anything that outlives a single call:
+
+```ts
+const onLoad = async (ctx: PluginContext) => {
+  const socket = new WebSocket(FEED_URL);
+
+  ctx.signal.addEventListener("abort", () => socket.close());
+};
+```
+
+Commands, actions and hooks get a signal of their own (`invoker.signal`, or a hook's second argument), aborted when that one call runs past its timeout or the plugin unloads. `onUpgrade` gets `ctx.signal` aborted when it runs past its 30 seconds. JavaScript cannot stop your code from outside, so these only stop what is listening: pass them to `fetch`, check `signal.aborted` in long loops, and close what you opened on `abort`.
+
 ### Two Folders on Disk
 
 | Path          | What it is                                                                     |
@@ -79,21 +93,21 @@ Each of the three is given 30 seconds. Throwing in `onLoad` or `onUpgrade` stops
 
 | API                        | Use it for                                                |
 | -------------------------- | --------------------------------------------------------- |
-| [Commands](./commands)     | Slash commands users can run                              |
-| [Actions](./actions)       | Server functions your UI can call                         |
-| [Components](./components) | React components in fixed slots, in your own messages, and your own admin tabs |
-| [Events](./events)         | Reacting to 37 things that happened on the server         |
-| [Settings](./settings)     | Typed options an admin edits in the UI                    |
-| [Messages](./messages)     | Sending, editing, reading, pinning, reacting, and attaching components |
-| [Data](./data)             | Users, channels, categories, roles, permissions, invites, emojis, storage |
-| [Hooks](./hooks)           | Rejecting or rewriting a write before it happens          |
-| [HTTP](./http)             | Your own HTTP endpoints, authenticated or public          |
-| [Voice](./voice)           | Publishing external streams, consuming what users send, and moderating calls |
+| [Commands](/docs/plugins/server/commands)     | Slash commands users can run                              |
+| [Actions](/docs/plugins/server/actions)       | Server functions your UI can call                         |
+| [Components](/docs/plugins/client/components) | React components in fixed slots, in your own messages, and your own admin tabs |
+| [Events](/docs/plugins/server/events)         | Reacting to 37 things that happened on the server         |
+| [Settings](/docs/plugins/server/settings)     | Typed options an admin edits in the UI                    |
+| [Messages](/docs/plugins/server/messages)     | Sending, editing, reading, pinning, reacting, and attaching components |
+| [Data](/docs/plugins/server/data)             | Users, channels, categories, roles, permissions, invites, emojis, storage |
+| [Hooks](/docs/plugins/server/hooks)           | Rejecting or rewriting a write before it happens          |
+| [HTTP](/docs/plugins/server/http)             | Your own HTTP endpoints, authenticated or public          |
+| [Voice](/docs/plugins/server/voice)           | Publishing external streams, consuming what users send, and moderating calls |
 
-The [Contract](./contract) is what types all of it, the [Client SDK](./client-sdk) covers the browser half, and [API Reference](./api-reference) lists the whole surface in one place.
+The [Contract](/docs/plugins/contract) is what types all of it, the [Client SDK](/docs/plugins/client/basics) covers the browser half, and [API Reference](/docs/plugins/api-reference) lists the whole surface in one place.
 
 ### Getting Started
 
-Start with [Create a Plugin](./create-plugin), then [Installation](./installation). To share what you build, see [Marketplace](./marketplace).
+Start with [Create a Plugin](/docs/plugins/create-plugin), then [Installation](/docs/plugins/installation). To share what you build, see [Marketplace](/docs/plugins/marketplace).
 
 The SDK source is the ground truth: [packages/plugin-sdk](https://github.com/Sharkord/sharkord/tree/development/packages/plugin-sdk).

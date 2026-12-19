@@ -1,0 +1,52 @@
+---
+title: Permissions
+description: Declare who can use what your plugin does.
+icon: KeyRound
+---
+
+SDK v3 lets you define permissions once and share them across commands, actions and HTTP routes. Register them during `onLoad`, before registering any handlers that use them.
+
+```ts
+ctx.permissions.register([
+  { key: "play", name: "Play songs", defaultAccess: "everyone" },
+  {
+    key: "manage_queue",
+    name: "Manage queue",
+    description: "Remove songs added by other users.",
+  },
+]);
+
+ctx.commands.register({
+  name: "clear-queue",
+  requiresPermission: "manage_queue",
+  executes: async () => clearQueue(),
+});
+
+ctx.actions.register({
+  name: "clearQueue",
+  requiresPermission: "manage_queue",
+  executes: async () => clearQueue(),
+});
+
+ctx.http.post("/queue/clear", clearQueueHandler, { requiresPermission: "manage_queue" });
+```
+
+- Keys are unique within the plugin. Use 1 to 100 letters, digits, underscores or hyphens. Keep keys stable when renaming a display label. Duplicate keys fail registration.
+- `defaultAccess` is `"owner"` unless you choose `"everyone"`. Owners always have every declared permission. Other users need a grant from any one of their roles or from Everyone.
+- `requiresPermission` takes a registered key. Leave it out, or set it to `null`, and the handler needs no plugin grant. Unknown keys and non-string values other than `null` or `undefined` fail registration.
+- Commands and actions also require `USE_PLUGINS`. Add `requiresNativePermission: Permission.MANAGE_MESSAGES` to enforce a native permission independently. A plugin grant cannot bypass it.
+- Admins with `MANAGE_PLUGIN_PERMISSIONS` can change grants under **Server Settings → Plugins → Permissions**. Reset restores the declared default. Grants survive reloads and are removed on uninstall.
+
+For a decision that depends on the request, use the authenticated caller's ID inside the handler.
+
+```ts
+if (song.addedBy !== invoker.userId) {
+  await ctx.permissions.requiresPermission(invoker.userId, "manage_queue");
+}
+
+const canPlay = await ctx.permissions.has(invoker.userId, "play");
+```
+
+`has` returns false for unknown keys, even for owners. `requiresPermission` rejects when access is denied. Use `userCan` and `userCanInChannel` for Sharkord permissions and channel access. UI visibility and notifications have separate settings. Hiding a button never protects its handler.
+
+

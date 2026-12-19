@@ -17,6 +17,7 @@ type TPlugin = {
   commands: { roll: { args: { sides: number }; response: string } };
   push: TRoll;
   userData: { lastRoll: number };
+  settings: { "show-badge": boolean };
 };
 
 export type { TPlugin, TRoll };
@@ -28,6 +29,7 @@ export type { TPlugin, TRoll };
 | `commands` | `ctx.commands.register`                                               |
 | `push`     | `ctx.push.*` and the client's `usePush`                               |
 | `userData` | `ctx.userData.*` and the client's `useUserData`                       |
+| `settings` | The client's `useSettings`, for the settings registered as `public`  |
 
 Every key is optional. What you leave out behaves as it did before: names are unconstrained and payloads are `unknown`.
 
@@ -81,4 +83,4 @@ const Component = () => {
 
 ### It Is Not Validation
 
-The contract is a compile-time convenience. Nothing checks at runtime that a command's arguments or an action's payload match what you declared, and a caller can send anything the transport accepts. Validate untrusted input inside `executes` yourself. See [Security](./security).
+The contract is a compile-time convenience. Nothing checks at runtime that a command's arguments or an action's payload match what you declared, and a caller can send anything the transport accepts. Give an action a [`validate`](/docs/plugins/server/actions#validate-the-payload) to check its payload, and check other untrusted input yourself. See [Security](/docs/plugins/security).

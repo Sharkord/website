@@ -1,0 +1,46 @@
+---
+title: Migrate with AI
+description: Let an AI assistant update your plugin using the docs.
+icon: Bot
+---
+
+Every docs page is also available as plain Markdown, so an AI assistant can read the migration guides directly.
+
+| URL | Contains |
+| --- | --- |
+| `https://sharkord.com/docs/plugins/migrations/v3.mdx` | One page as Markdown. Add `.mdx` to any docs URL. |
+| `https://sharkord.com/llms.txt` | An index of every docs page. |
+| `https://sharkord.com/llms-full.txt` | The whole documentation in one file. |
+
+### Give the docs to your assistant
+
+Assistants that can browse, such as Claude Code, Cursor or GitHub Copilot in agent mode, read the URL from the prompt. For one that cannot, download the guide into your plugin first and point it at the file:
+
+```bash
+curl -o MIGRATING.md https://sharkord.com/docs/plugins/migrations/v3.mdx
+```
+
+### Ask it to upgrade
+
+Open your plugin's folder and send a prompt like this one:
+
+```text
+Upgrade this Sharkord plugin to SDK v3.
+
+Follow the migration guide at https://sharkord.com/docs/plugins/migrations/v3.mdx.
+For anything the guide links to, read the page from https://sharkord.com/llms.txt.
+
+- Update the @sharkord/plugin-sdk dependency and set sdkVersion in manifest.json.
+- For every handler that used `requires`, tell me whether you kept it as a native
+  permission or turned it into a plugin permission, and why. Ask me when unsure.
+- Rebuild and fix every type error until the build passes.
+- Finish with a list of everything you changed.
+```
+
+Upgrading across several versions? Ask for one version at a time, using each guide in order.
+
+### Check the result
+
+- Review every permission it chose. That decides who can use your plugin, and an AI can guess wrong.
+- Install the plugin on a test server and check its logs.
+- Try each command, action and HTTP route as a user without extra roles.

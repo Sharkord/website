@@ -4,7 +4,7 @@ description: Typed options an admin can edit in the interface.
 icon: Settings
 ---
 
-Register settings and they show up on your plugin's page in the server settings, where an admin can change them without touching code. Values are stored in the database and survive restarts. They are server-wide, not per user: see [`userData`](./data#per-user-storage) for that.
+Register settings and they show up on your plugin's page in the server settings, where an admin can change them without touching code. Values are stored in the database and survive restarts. They are server-wide, not per user: see [`userData`](/docs/plugins/server/data#per-user-storage) for that.
 
 ### Register
 
@@ -145,7 +145,7 @@ settings.set("welcome-channel-id", 42);
 
 ### Reacting to Changes
 
-An admin editing a value in the interface does not go through your `set`, so watch the [event](./events) instead:
+An admin editing a value in the interface does not go through your `set`, so watch the [event](/docs/plugins/server/events) instead:
 
 ```ts
 ctx.events.on("setting:set", ({ key, value }) => {
@@ -157,8 +157,26 @@ ctx.events.on("setting:set", ({ key, value }) => {
 
 The event is scoped to your own plugin, so you never see another plugin's settings, but you do see your own writes as well as an admin's.
 
+### Reading Them on the Client
+
+Mark a setting `public` and your client components can read it with [`useSettings`](/docs/plugins/client/basics#public-settings):
+
+```ts
+const settings = await ctx.settings.register([
+  {
+    key: "show-badge",
+    name: "Show badge",
+    type: "boolean",
+    defaultValue: true,
+    public: true,
+  },
+] as const);
+```
+
+Public values are sent to **every connected user**, including users who cannot use plugins, so never mark anything sensitive as public. `secret` settings are never sent, and registering one as `public` logs an error.
+
 ### Notes
 
 - Values written from the interface are validated against your definition: a `number` setting cannot be set to a string, an `enum` cannot be set to a value outside its `options`, a `channel` or `role` setting cannot be set to an id that does not exist, and a `multiple` setting only takes a list.
 - Settings are cleared from memory when the plugin unloads and reloaded from the database on the next `register`. The stored values are not deleted when a plugin is disabled, only when it is removed.
-- Anything an admin can read in the interface is not a secret from admins. `secret` settings are hidden from the form, but a plugin running in the server process can do whatever it likes with them. See [Security](./security).
+- Anything an admin can read in the interface is not a secret from admins. `secret` settings are hidden from the form, but a plugin running in the server process can do whatever it likes with them. See [Security](/docs/plugins/security).

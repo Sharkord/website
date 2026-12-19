@@ -1,0 +1,58 @@
+---
+title: Messages
+description: Load, send and change messages as the signed-in user.
+icon: MessageSquare
+---
+
+### Message queries
+
+Use `actions` from `@sharkord/plugin-sdk/client` to read messages without opening a conversation or changing read state. Requests use the signed-in user's channel access, DM membership and rate limits. Handle rejected promises when access changes, a message disappears or search is disabled.
+
+```ts
+import { actions } from "@sharkord/plugin-sdk/client";
+
+const latest = await actions.getMessages(channelId, { limit: 20 });
+
+if (latest.nextCursor) {
+  const older = await actions.getMessages(channelId, {
+    limit: 20,
+    cursor: latest.nextCursor,
+  });
+  console.log(older.messages);
+}
+
+const message = await actions.getMessage(messageId);
+const replies = await actions.getThreadMessages(rootMessageId, { limit: 10 });
+const pins = await actions.getPinnedMessages(channelId);
+const results = await actions.searchMessages("release notes");
+```
+
+- `getMessages` returns top-level messages in a channel or DM. `getThreadMessages` takes the root message ID and returns only its replies.
+- Both return a `TPluginMessagePage` with newest-first `messages`, `nextCursor` and `hasNewer`. The default page size is 100. Choose a `limit` from 1 to 100. Stop when `nextCursor` is null, since a null cursor requests the latest page.
+- Pass `{ targetMessageId: messageId }` to load context around a message in that conversation. This takes precedence over `cursor` and can include extra older messages beyond the limit. `hasNewer` indicates that the window stops before the latest message. Omit the target when paging backwards.
+- `getMessage` returns one `TJoinedMessage` with attachments and reactions. `getPinnedMessages` returns all pins in the conversation, including messages outside the client's loaded history.
+- `searchMessages` matches message text and filenames across accessible channels, excluding DMs. Use 2 to 24 characters after trimming. The result contains up to 25 `messages` and 25 `files`. Narrow the query when `truncated` is true. Search hits include `plainContent` and `channelName`. Fetch the individual message for reaction details.
+
+### Message actions
+
+These actions run as the signed-in user and follow Sharkord's normal permission checks. Each returns a promise that rejects if the server refuses the operation. Catch errors in your UI and ask for confirmation before deleting a message.
+
+```ts
+import { actions, type TPluginMessageTarget } from "@sharkord/plugin-sdk/client";
+
+const acknowledge = async (target: TPluginMessageTarget) => {
+  await actions.replyToMessage(target, "Thanks, I'll take a look.");
+  await actions.toggleReaction(target.messageId, "eyes");
+};
+```
+
+Pass the [MESSAGE_ACTIONS](/docs/plugins/client/components#slots) props directly to `replyToMessage`. The `messageId` identifies the message to quote. The optional `parentMessageId` keeps the reply inside its thread. To start a thread without a quote, use `actions.sendMessage(channelId, content, { parentMessageId: messageId })`.
+
+| Action | Behavior |
+| --- | --- |
+| `editMessage(messageId, content)` | Replaces the body using the same HTML formatting as `sendMessage`. Escape untrusted text before interpolating it into HTML. |
+| `deleteMessage(messageId)` | Permanently deletes the message immediately. |
+| `toggleReaction(messageId, "smile")` | Adds the user's reaction or removes it if present. Use the emoji shortcode without surrounding colons. |
+| `setMessagePinned(messageId, pinned)` | Pass `true` to pin or `false` to unpin. Repeating the same state has no effect. Thread replies cannot be pinned. |
+
+Use the slot's `pinned` value to choose the button label.

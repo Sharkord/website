@@ -1,0 +1,266 @@
+---
+title: Commands
+description: Slash commands users can run from the chat.
+icon: Terminal
+---
+
+Commands are the simplest way to give users something to do. They appear when a user types `/` in the message box, and in the plugin's command dialog in the server settings. Running one needs the `USE_PLUGINS` permission.
+
+### Register a Command
+
+```ts
+import { Permission, type PluginContext } from "@sharkord/plugin-sdk";
+import type { TPlugin } from "../types";
+
+const onLoad = (ctx: PluginContext<TPlugin>) => {
+  ctx.commands.register({
+    name: "hello",
+    description: "Greets someone.",
+    args: [{ name: "name", type: "string", required: true }],
+    requiresNativePermission: Permission.SEND_MESSAGES,
+    executes: async (invoker, args) =>
+      `Hello, ${args.name}! Your user ID is ${invoker.userId}.`,
+  });
+};
+```
+
+With a [contract](/docs/plugins/contract) passed to `PluginContext`, `name` has to be one of its `commands` keys, and the `args` and return type of `executes` follow from it. Without one, both are `unknown`.
+
+A plugin can register at most 100 commands. Registering the same name twice overwrites the first and logs an error. Commands are addressed by bare name in chat, so if two plugins claim the same one, the first to register keeps it and the loser is told in its log.
+
+### Arguments
+
+`args` describes the fields users fill in. Each entry accepts:
+
+| Field         | Type                                                              | Notes                                                        |
+| ------------- | ----------------------------------------------------------------- | ------------------------------------------------------------ |
+| `name`        | `string`                                                          | Required. What the user types.                               |
+| `type`        | `"string" \| "number" \| "boolean" \| "user" \| "channel" \| "role"` | Required.                                                    |
+| `description` | `string`                                                          | Shown in the interface.                                      |
+| `required`    | `boolean`                                                         | Defaults to optional.                                        |
+| `sensitive`   | `boolean`                                                         | The chip, the activity log and other plugins' events get `****` instead of the value. |
+
+Some types accept more options:
+
+| Option         | Types                             | Notes                                                                         |
+| -------------- | --------------------------------- | ----------------------------------------------------------------------------- |
+| `choices`      | `string`, `number`                | `{ value, label }[]`. The user picks from a list, anything else is refused.   |
+| `min` / `max`  | `number`                          | Inclusive bounds.                                                             |
+| `integer`      | `number`                          | Refuses decimals.                                                             |
+| `minLength` / `maxLength` | `string`               | Length bounds.                                                                |
+| `default`      | `string`, `number`, `boolean`     | Used when the user leaves the field blank, so a `required` argument with a default can always be left blank. |
+| `channelTypes` | `channel`                         | Only channels of these `ChannelType`s can be picked.          |
+
+`user`, `channel` and `role` show a picker and pass the picked **id** (a number) to your handler. Sharkord checks the id exists before calling you: deleted users are refused, and a `channel` must be one the invoking user can see. Direct message channels are always refused. A channel the user cannot see is reported as not found, so ids can't be probed.
+
+```ts
+args: [
+  { name: "target", type: "user", required: true },
+  { name: "room", type: "channel", channelTypes: [ChannelType.VOICE] },
+  {
+    name: "mode",
+    type: "string",
+    choices: [
+      { value: "soft", label: "Soft" },
+      { value: "hard", label: "Hard" },
+    ],
+    default: "soft",
+  },
+  { name: "minutes", type: "number", min: 1, max: 1440, integer: true, default: 10 },
+];
+```
+
+A broken declaration throws when the command is registered: an unknown `type` or channel type, empty `choices`, `min` above `max`, a `default` on a picker, or a `default` that fails the argument's own rules.
+
+```ts
+args: [
+  {
+    name: "token",
+    description: "API token for the external service.",
+    type: "string",
+    required: true,
+    sensitive: true,
+  },
+];
+```
+
+The handler receives the original value. Sharkord masks sensitive arguments in the chat chip, in new server activity log entries for both chat and API calls, and in the `textContent` of the [`message:created`](/docs/plugins/server/events#messages) event other plugins receive (`/login "my account" ****`). Keep secrets out of handler responses and error messages too.
+
+Hooks are the exception: [`onBeforeMessageSave`](/docs/plugins/server/hooks) runs before the message is recognized as a command, so it sees what the user typed.
+
+If the server recognizes a slash command and the sender lacks permission, it rejects the message before saving it. Unknown slash commands remain ordinary chat text, so avoid sending secrets when a plugin is unavailable.
+
+### Arguments Are Validated
+
+What you declare in `args` is enforced before your handler runs. A command whose argument is declared `number` never receives `NaN`, one declared `required` never receives `undefined`, and keys you did not declare are stripped.
+
+| Declared  | Accepted                                                     |
+| --------- | ------------------------------------------------------------ |
+| `string`  | a string                                                     |
+| `number`  | a number, or a string that parses to one                     |
+| `boolean` | `true` / `false`, or the strings `"true"` / `"false"`        |
+| `user`, `channel`, `role` | a positive integer id, or a string that parses to one, that points at an existing row |
+
+Both invocation paths go through the same check, so `/roll abc` typed in chat and `{ sides: "abc" }` posted by your own UI fail identically, before the plugin is called. The user sees the reason (`/roll: sides expected number, received nan`) and nothing is written to your plugin's log, because a rejected argument is the caller's mistake, not yours.
+
+This is the one place a declaration is enforced for you. It does not extend to anything else:
+
+- **A command that declares no `args` is not checked at all**, and its raw object is passed through as-is.
+- **[Actions](/docs/plugins/server/actions) are never checked.** They declare no argument shape, so the payload arrives exactly as sent.
+- **There is no pattern matching.** A `string` with no `choices` can still hold anything within its length bounds.
+- **A picked id is checked when the command runs, nothing more.** The user or channel can be deleted while your handler is still working.
+
+So the [contract](/docs/plugins/contract) is still compile-time typing, and everything past the declared options is yours to validate.
+
+### The Invoker
+
+The first handler argument describes who ran the command, and from where:
+
+```ts
+{
+  userId: number;
+  source: "chat" | "api";
+  channelId?: number;
+  parentMessageId?: number;
+  messageId?: number;
+  currentVoiceChannelId?: number;
+  locale: string;
+  signal: AbortSignal;
+}
+```
+
+| Field                   | What it is                                                                  |
+| ----------------------- | --------------------------------------------------------------------------- |
+| `userId`                | Who ran it                                                                   |
+| `source`                | `chat` when typed into a channel, `api` when a plugin's own UI called it     |
+| `channelId`             | Where it came from: the channel it was typed in, or the one the caller had open. Absent when they had none |
+| `parentMessageId`       | The thread it was typed in, when it was one. Chat invocations only           |
+| `messageId`             | The command's own message, for replying to it. Chat invocations only         |
+| `currentVoiceChannelId` | The voice channel they are connected to, if any                             |
+| `locale`                | The language their client is showing                                        |
+| `signal`                | Aborted when the handler runs past its timeout or the plugin unloads. Type a handler with `TExecutionContext` |
+
+Every id here is one the server proved the caller can reach, so it is safe to write to: a `channelId` sent by a plugin's UI is checked against that user's channel permissions before your handler runs. `locale` is the exception. It is whatever the client said when the session started, so a user who switches language mid-session is still reported as the language they joined with, and it is worth nothing beyond picking the language of a reply. One of `en`, `cs`, `es`, `fr`, `it`, `ru`, `zh`, defaulting to `en`.
+
+`currentVoiceChannelId` is what a music or soundboard plugin uses to know where to play.
+
+`source` matters because the same command arrives both ways. A `chat` invocation renders as a public chip in the channel, unless the command is [ephemeral](#private-answers); an `api` one, including from the Commands tab in the server settings, answers the caller alone.
+
+Answering into the thread the command came from means passing `parentMessageId` back:
+
+```ts
+executes: async (invoker) => {
+  if (invoker.channelId) {
+    await ctx.messages.send(invoker.channelId, "<p>working on it</p>", {
+      parentMessageId: invoker.parentMessageId,
+      replyToMessageId: invoker.messageId,
+    });
+  }
+
+  return "Started.";
+};
+```
+
+Leave `parentMessageId` out and the reply lands in the channel instead of the thread.
+
+### Who Can Run It
+
+Every command requires `USE_PLUGINS`. Set `requiresPermission` to a [plugin permission](/docs/plugins/security#plugin-permissions) to restrict it. Leave it out, or set it to `null`, and anyone who can use plugins can run it. The optional `requiresNativePermission` enforces an additional native Sharkord permission.
+
+```ts
+ctx.permissions.register([{ key: "purge", name: "Purge messages" }]);
+
+ctx.commands.register({
+  name: "purge",
+  requiresPermission: "purge",
+  requiresNativePermission: Permission.MANAGE_MESSAGES,
+  executes: async (invoker, args) => { /* ... */ },
+});
+```
+
+Here, granting **Purge messages** to everyone still leaves the native `MANAGE_MESSAGES` check in place. The server checks both chat and API calls.
+
+### The Response
+
+Whatever you return goes back to the caller and is rendered as a chip in the channel, so the answer is public. Return a string unless you have a reason not to.
+
+### Rendering the Result
+
+By default a command run from chat shows as a card with its arguments and your response. To show something of your own instead, such as a GIF, a chart or a poll, attach [message components](/docs/plugins/client/message-rendering#message-components) to the message the command created. Its id is `invoker.messageId`:
+
+```ts
+ctx.commands.register({
+  name: "gif",
+  args: [{ name: "query", type: "string", required: true }],
+  executes: async (invoker, { query }) => {
+    const gif = await searchGif(query);
+
+    if (invoker.messageId) {
+      await ctx.messages.setComponents(invoker.messageId, [
+        { name: "gif", props: { url: gif.url, title: gif.title } },
+      ]);
+    }
+
+    return gif.title;
+  },
+});
+```
+
+```tsx
+// src/client/index.ts
+const messageComponents: TPluginMessageComponentsMap = {
+  gif: ({ props }) => <img src={String(props.url)} alt={String(props.title)} />,
+};
+
+export { messageComponents };
+```
+
+The channel then shows a slim line with the command and its arguments, and your component under it. What you return is the fallback: readers without `USE_PLUGINS`, or a client where your UI is not enabled, see the usual card with that text instead.
+
+- The message still belongs to the user who ran the command. You may set its components, as often as you like, but you can't edit, delete or pin it with the methods meant for your own messages.
+- Components can be replaced later, for example from an [action](/docs/plugins/server/actions) behind a Shuffle button in your component. Pass the `messageId` your component receives back to the action.
+- Only chat invocations have a message. `invoker.messageId` is absent for `api` calls and for [private answers](#private-answers), so check it first.
+- Components of another plugin's command can't be set: the message remembers which plugin's command created it.
+
+### Private Answers
+
+Mark a command `ephemeral` and running it from chat stores nothing in the channel. Only the user who ran it sees the answer, as a notification in their own client:
+
+```ts
+ctx.commands.register({
+  name: "remindme",
+  args: [{ name: "when", type: "string", required: true }],
+  ephemeral: true,
+  executes: async (invoker, args) => {
+    await scheduleReminder(invoker.userId, args.when);
+
+    return `Got it, I will remind you ${args.when}.`;
+  },
+});
+```
+
+The place for help output, errors and confirmations that would be noise to everyone else. A failure is private too: the user sees your error message and nobody else sees anything. There is no message to reply to, so `invoker.messageId` is absent, while `channelId` and `parentMessageId` are still set.
+
+`ephemeral` only changes chat invocations. An `api` invocation already answers the caller alone.
+
+The answer is a short notification, not a message, so keep it to a sentence or two. For anything longer, or anything the user should be able to scroll back to, answer publicly or send it through your own [component](/docs/plugins/client/components).
+
+<Alert type="info" title="Commands time out after 30 seconds">
+  A handler that runs longer is reported as failed, and `invoker.signal` is
+  aborted, as it is when the plugin unloads mid run. JavaScript cannot stop your code for you, so pass the signal to
+  `fetch` and check it in long loops, or the work goes on after the user was
+  told it failed. For slow work, return immediately and post the result later
+  with [`ctx.messages.send`](/docs/plugins/server/messages).
+</Alert>
+
+```ts
+async executes(invoker, { url }) {
+  const response = await fetch(url, { signal: invoker.signal });
+
+  return response.statusText;
+}
+```
+
+Command executions are rate limited (the global limit, 120 per minute per user by default, see [Rate Limits](/docs/configuration#rate-limits)) and recorded in the server activity log, with sensitive arguments masked. They are never written to the plugin's own log, which anyone who can manage plugins can read.
+
+See [Actions](/docs/plugins/server/actions) for server functions called from your own UI instead of by a user typing.

@@ -1,0 +1,19 @@
+{
+  "title": "Server",
+  "icon": "Server",
+  "defaultOpen": true,
+  "pages": [
+    "commands",
+    "actions",
+    "http",
+    "events",
+    "hooks",
+    "messages",
+    "threads",
+    "data",
+    "settings",
+    "voice",
+    "tasks",
+    "interoperability"
+  ]
+}

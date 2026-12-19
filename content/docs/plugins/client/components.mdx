@@ -1,0 +1,209 @@
+---
+title: Components
+description: Render your own React components inside Sharkord.
+icon: Puzzle
+---
+
+Plugins can render React components into fixed slots of the interface. They run in every connected user's browser, on the app's own origin.
+
+### Slots
+
+| Slot               | Props                        | Where it renders                                                       |
+| ------------------ | ---------------------------- | ---------------------------------------------------------------------- |
+| `MESSAGE_AUTHOR` | `{ messageId, channelId, userId, pluginId }` | Beside the author of the first message in a group |
+| `MESSAGE_BEFORE_CONTENT` | `{ messageId, channelId }` | Above each message body |
+| `CATEGORY_HEADER` | `{ categoryId }` | Beside the category name in the channel list |
+| `CHANNEL_BANNER` | `{ channelId }` | Below the chat header, outside the scrolling message list |
+| `CHANNEL_EMPTY_STATE` | `{ channelId }` | Inside a chat with no messages |
+| `USER_PROFILE` | `{ userId }` | Below the bio in the profile dialog and user popover |
+| `USER_CONTROLS` | `{ userId }` | Beside the signed-in user's microphone and sound controls |
+| `VOICE_CHANNEL_HEADER` | `{ channelId }` | Beside the voice channel title |
+| `VOICE_OVERLAY` | `{ channelId }` | Over the voice stage, including when the channel is empty |
+| `COMPOSER_ABOVE` | `{ channelId, parentMessageId? }` | Above the composer, including in threads |
+| `MEMBER_LIST_HEADER` | none | Beside the member count in the right sidebar |
+| `SERVER_DROPDOWN` | none | In the server menu before the server list and disconnect controls |
+| `CONNECT_SCREEN`   | none                         | Below the logo and server name on the connect screen                   |
+| `HOME_SCREEN`      | none                         | The screen a user lands on after connecting                            |
+| `CHAT_ACTIONS` | `{ channelId, parentMessageId? }` | Beside the composer controls in channels, DMs and threads |
+| `MESSAGE_ACTIONS`  | `{ messageId, channelId, parentMessageId?, pinned? }` | The [message toolbar](/docs/plugins/client/messages#message-actions) before the quick reactions             |
+| `MESSAGE_FOOTER`   | `{ messageId, channelId }`   | Under a message, below its reactions and above its attachments         |
+| `MEMBER_LIST_ITEM` | `{ userId }`                 | Each row of the member list in the right sidebar                       |
+| `USER_POPOVER`     | `{ userId }`                 | The card that opens when a user is clicked                             |
+| `CHANNEL_LIST_ITEM` | `{ channelId }` | Beside each text or voice channel name in the left sidebar |
+| `CHANNEL_HEADER`   | `{ channelId }`              | The channel's top bar, before the pinned-messages button               |
+| `TOPBAR_RIGHT`     | none                         | The right side of the top bar                                          |
+
+| `USER_SETTINGS`    | none                         | The plugin's own entry in **user** settings, next to Profile and Notifications |
+| `VOICE_CONTROLS`   | `{ channelId }`              | The voice connection panel, beside the camera and screen buttons. Only while connected |
+| `VOICE_USER_CARD`  | `{ channelId, userId }`      | The top left corner of each user's card in the voice grid              |
+| `VOICE_USER_ROW`   | `{ channelId, userId }`      | Each user row under a voice channel in the sidebar, after the name     |
+
+Sharkord groups consecutive messages under one author line. `MESSAGE_AUTHOR` receives the first message's ID. For plugin messages, `userId` is null and `pluginId` identifies the author. Use `MESSAGE_BEFORE_CONTENT` or `MESSAGE_FOOTER` for something that belongs to each individual message.
+
+`CHANNEL_BANNER` and `CHANNEL_EMPTY_STATE` appear in channel chats and DMs. Threads keep their own header and empty state. `COMPOSER_ABOVE` receives the thread's root message ID as `parentMessageId` when replying in a thread. Keep `VOICE_OVERLAY` content small and non-interactive so the controls beneath it stay usable.
+
+A plugin can fill several slots, and each slot takes a list of components. Several plugins can fill the same slot, and you cannot control the order.
+
+Both `CHAT_ACTIONS` and `COMPOSER_ABOVE` can [read and edit their own draft](/docs/plugins/client/composer). A channel and a thread sidebar can each render a `CHAT_ACTIONS` button at the same time. Use the IDs passed to that button to [send to its conversation](/docs/plugins/client/navigation#store-actions). In a full-screen thread, the main channel selection can be empty.
+
+Every slot renders only for users holding `USE_PLUGINS`, except `CONNECT_SCREEN`, which renders for everyone. It shows before anyone signs in, so there is no user to hold a permission, and no session to call an [action](/docs/plugins/server/actions) or a signed-in [HTTP route](/docs/plugins/server/http) with: keep it to static content, or a public route.
+
+### Export a Slot Map
+
+```tsx
+// src/client/index.ts
+import { PluginSlot } from "@sharkord/plugin-sdk";
+import type { TPluginComponentsMapBySlotId } from "@sharkord/plugin-sdk/client";
+import { Home } from "./home";
+import { PinButton } from "./pin-button";
+import { Preferences } from "./preferences";
+
+const components: TPluginComponentsMapBySlotId = {
+  [PluginSlot.HOME_SCREEN]: [Home],
+  [PluginSlot.MESSAGE_ACTIONS]: [PinButton],
+  [PluginSlot.USER_SETTINGS]: [Preferences],
+};
+
+export { components };
+```
+
+The map types each slot's components from its props, so a component in the wrong slot is a type error, and one that takes no props still fits anywhere.
+
+### Slot Props
+
+A slot that renders inside something tells the component what that something is:
+
+```tsx
+const PinButton = ({ messageId, channelId }: { messageId: number; channelId: number }) => {
+  const onClick = () => callAction("pin", { messageId });
+
+  return <button onClick={onClick}>Pin</button>;
+};
+```
+
+This is the only way a component can know. The store's `selectedChannelId` is a guess, and it is the wrong answer inside a thread; nothing in the store says which message a row belongs to at all.
+
+Props are **ids only**. Anything else about a message or a user is a lookup you can do yourself, and the right place for it is a server [action](/docs/plugins/server/actions), where your plugin has the whole row rather than the slice the client happens to hold.
+
+### Turn the UI On
+
+Exporting components is not enough. The server decides which plugins contribute UI, so call `ctx.ui.enable()` in `onLoad`:
+
+```ts
+// src/server/index.ts
+const onLoad = async (ctx: PluginContext) => {
+  ctx.ui.enable();
+};
+```
+
+`ctx.ui.disable()` takes it away again; clients are told either way and update without a reload. Until `enable()` is called, no user's browser loads your client bundle, though an admin opening the plugin's page in the server settings still loads it for the tabs below.
+
+### Restricting a Slot
+
+`enable()` takes an optional `{ [slot]: Permission }` map, declaring what a user needs to hold before that slot's components render for them:
+
+```ts
+import { Permission, PluginSlot } from "@sharkord/plugin-sdk";
+
+ctx.ui.enable({
+  [PluginSlot.CHAT_ACTIONS]: Permission.MANAGE_MESSAGES,
+});
+```
+
+Every entry is optional, and a slot left out is public. This is a default an admin can override in the plugin's permissions tab.
+
+Owners see every slot by default. To show a component only to owners, turn off **Everyone** for that component and enable it under **Owner**. Turning off **Owner** still leaves the component visible to owners who have another role that grants access.
+
+<Alert type="attention" title="Hiding a component is presentation, not security">
+  The rules reach every client and the server refuses nothing on their basis.
+  Declare the same permission on the command or action behind the component, and
+  check `ctx.permissions` inside it. That check is what is actually enforced.
+</Alert>
+
+### Background component
+
+Export a single React component named `Background` from your client entry point to keep hooks active while the user switches channels, opens settings or leaves your plugin page. For example, a notification can open your tasks page even when the user is reading chat.
+
+```tsx
+// src/client/index.ts
+import {
+  actions,
+  useNotificationClick,
+  type TPluginBackground,
+} from "@sharkord/plugin-sdk/client";
+
+export const Background: TPluginBackground = () => {
+  useNotificationClick(() => actions.openPluginPage("example-plugin", "tasks"));
+
+  return null;
+};
+```
+
+Call `ctx.ui.enable()` on the server. Sharkord mounts one instance per connected client with `USE_PLUGINS` and access to the `background` component. You can set a default requirement with `PluginSlot.BACKGROUND`. Use the named export directly and leave it out of the `components` map.
+
+The component stays mounted while Sharkord reconnects, so it hears `connection:lost` and `connection:restored` and keeps its state through a short outage. It unmounts when the user leaves the server or Sharkord gives up reconnecting, on loss of access and on plugin unload. Joining again, restoring access or reloading the plugin starts a fresh instance. Put timers and external listeners in `useEffect` and return a cleanup function. Sharkord's hooks clean up their own subscriptions. React Strict Mode can run effect setup and cleanup an extra time during development.
+
+### Writing the Components
+
+React comes from the host through globals, so your bundle does not ship its own and there is exactly one React on the page. The build tooling rewrites `react` and `react-dom` imports for you.
+
+Keep the styling simple. Sharkord compiles Tailwind from its own sources, so a utility class no Sharkord file uses is not in the stylesheet. Use inline styles, and reach for the host's CSS variables so you stay in the user's theme:
+
+```tsx
+const buttonStyle: CSSProperties = {
+  padding: "6px 14px",
+  borderRadius: "var(--radius)",
+  background: "var(--primary)",
+  color: "var(--primary-foreground)",
+};
+```
+
+Or skip the styling and use the components in `@sharkord/ui`, the same ones Sharkord's own interface is built from, so their classes are already in the stylesheet. `Combobox`, for example, is the searchable dropdown the settings page uses for [`multiple`](/docs/plugins/server/settings#picking-several) settings:
+
+```tsx
+import { Combobox } from "@sharkord/ui";
+import { useState } from "react";
+
+const options = [
+  { value: "bug", label: "Bug" },
+  { value: "feature", label: "Feature" },
+];
+
+const TagPicker = () => {
+  const [tags, setTags] = useState<string[]>([]);
+
+  return (
+    <Combobox
+      multiple
+      options={options}
+      value={tags}
+      onChange={setTags}
+      placeholder="No tags"
+      searchPlaceholder="Search tags"
+      emptyLabel="No matching tag"
+    />
+  );
+};
+```
+
+It shows the picked labels on its button, or `placeholder` while nothing is picked. `value` is always a list: with `multiple` it stays open while the user ticks several items, without it a pick replaces the list with that one value and closes. Each option can carry an `icon`, shown before its label. To pick a user, channel or role, use the ready made [pickers](/docs/plugins/client/pickers) instead.
+
+For data, read the store with `useStoreSelector`; for anything privileged, call a server [action](/docs/plugins/server/actions). See [Client SDK](/docs/plugins/client/basics).
+
+### While You Are Building
+
+Two things the host does that are worth knowing when your component misbehaves:
+
+- **F4 toggles a slot overlay.** Every rendered plugin component is outlined and labelled with its plugin id and slot, which is the quickest way to see whether yours mounted at all, and where. The setting is remembered per browser.
+- **Each component is wrapped in an error boundary.** One that throws is replaced rather than taking the app down with it, so a broken render shows up as your component missing, not as a blank Sharkord.
+
+<Alert type="attention" title="Your client bundle is public">
+  `client/index.js` is served unauthenticated to any browser that asks. Never
+  put secrets in it, and never rely on client-side checks for authorization.
+</Alert>
+
+### Example
+
+A component rendered into the home screen:
+
+![A plugin component rendered on the Sharkord home screen](/Screenshot_20260218_214904.png)

@@ -1,0 +1,156 @@
+---
+title: Voice and audio
+description: Control the call, audio devices and sound playback.
+icon: Headphones
+---
+
+### Voice controls
+
+Use `useVoiceControls()` in a plugin component to control this device's voice session. Read `currentVoiceChannelId`, `ownVoiceState` and `voiceMap` with `useStoreSelector` to keep your UI in sync with Sharkord.
+
+```tsx
+import { useStoreSelector, useVoiceControls } from "@sharkord/plugin-sdk/client";
+import { useCallback } from "react";
+
+export const CallButton = ({ channelId }: { channelId: number }) => {
+  const { join, leave } = useVoiceControls();
+  const currentId = useStoreSelector((state) => state.currentVoiceChannelId);
+  const connected = currentId === channelId;
+
+  const onClick = useCallback(async () => {
+    if (connected) {
+      await leave();
+      return;
+    }
+
+    const joined = await join(channelId);
+
+    if (!joined) console.log("Call unavailable or cancelled");
+  }, [channelId, connected, join, leave]);
+
+  return <button onClick={onClick}>{connected ? "Leave" : "Join"}</button>;
+};
+```
+
+Call `join`, unmute and restore audio directly from a click or key event. These operations can open the microphone and require active browser user activation. A timer or a server push cannot supply that activation.
+
+- `await join(channelId)` joins or switches calls without selecting the destination in the main view. Sharkord checks access and asks before moving a call from another device. It returns `false` if the join is unavailable, cancelled or fails. Use `actions.selectChannel(channelId)` to view a stage without joining.
+- `await leave()` disconnects the local call.
+- `await setMicMuted(true)` mutes your microphone. Pass `false` to unmute. Deafening, moderator mute, push to talk and channel speaking permissions can prevent unmuting.
+- `await setSoundMuted(true)` deafens playback and mutes your microphone. Pass `false` to restore audio. Sharkord applies its normal microphone restoration rules. Both mute setters return whether the requested state was reached.
+- `getUserVolume(userId, source?)` and `setUserVolume(userId, volume, source?)` read and save the user's local playback level. Choose `"mic"` (default) or `"screen"` for screen share audio. Levels are clamped to 0 through 100. Setting 0 silences that source on this device. Native volume changes also update components using the hook.
+
+### Voice devices
+
+Use `useVoiceDevices()` to list microphones and playback devices and change Sharkord's saved selection on this device. The hook updates when the user changes settings or the browser reports a hardware change.
+
+```tsx
+import { useVoiceDevices } from "@sharkord/plugin-sdk/client";
+import { useCallback, type ChangeEvent } from "react";
+
+export const MicrophonePicker = () => {
+  const { loading, microphones, microphoneId, setMicrophone, refresh } =
+    useVoiceDevices();
+
+  const select = useCallback((event: ChangeEvent<HTMLSelectElement>) => {
+    const saved = setMicrophone(event.target.value);
+
+    if (!saved) console.log("Microphone selection unavailable");
+  }, [setMicrophone]);
+
+  return (
+    <>
+      <select
+        aria-label="Microphone"
+        disabled={loading || !microphones.length}
+        value={microphoneId ?? ""}
+        onChange={select}
+      >
+        {microphones.map(({ deviceId, label }, index) => (
+          <option key={deviceId} value={deviceId}>
+            {label || `Microphone ${index + 1}`}
+          </option>
+        ))}
+      </select>
+      <button onClick={refresh}>Refresh devices</button>
+    </>
+  );
+};
+```
+
+- `microphones` and `playbackDevices` contain selectable `{ deviceId, label }` entries. Browsers can hide devices or labels until the user grants access. `refresh()` requests a new list without opening the microphone or requesting permission.
+- `microphoneId` and `playbackId` are the saved preferences. `loading` stays true during initial setup.
+- Call `setMicrophone(deviceId)` or `setPlayback(deviceId)` from a user gesture while connected. Each returns `true` when Sharkord accepts the selection and `false` if unavailable. Use an ID from the corresponding list.
+- A new microphone takes effect the next time capture starts. Rejoin an active call to switch microphones. Playback follows the saved output where the browser supports routing. A successful save does not guarantee that the hardware switch succeeded.
+
+It controls local preferences and never supplies a raw media stream.
+
+### Playing local sounds
+
+Import `useAudio` from `@sharkord/plugin-sdk/client`. Each hook plays one sound at a time. Pass a volume from 0 to 100 (default 100). Changing it adjusts the current sound immediately.
+
+```tsx
+import { useAudio } from "@sharkord/plugin-sdk/client";
+
+const Preview = ({ file, volume }: { file: File; volume: number }) => {
+  const { enabled, playing, play, stop } = useAudio(volume);
+  const preview = () => play(file, { loop: true });
+
+  return (
+    <button disabled={!enabled} onClick={playing ? stop : preview}>
+      {playing ? "Stop" : "Preview"}
+    </button>
+  );
+};
+```
+
+`play` accepts a URL or a `Blob`, including a `File`. It replaces the previous sound and resolves to `true` once playback starts. It resolves to `false` if interrupted or blocked, including by browser autoplay rules. Looping is optional and off by default.
+
+Sharkord follows the selected speaker where the browser supports output selection. Deafening or disabling notification sounds stops playback and sets `enabled` to `false`. Re-enabling sound leaves playback stopped. Unmounting the component stops playback and releases any object URL Sharkord created.
+
+### Playing Audio for the Call
+
+Short sounds every listener should hear, such as a soundboard, are simpler to play in each browser than to stream through [voice](/docs/plugins/server/voice). The server pushes what to play to the channel, and each client plays it:
+
+```ts
+// server: an action the button calls
+ctx.actions.register({
+  name: "play",
+  async executes(invoker, { channelId, soundId }) {
+    const { users } = ctx.voice.getState(channelId);
+
+    if (!users.some((user) => user.userId === invoker.userId)) {
+      throw new Error("Join the voice channel first.");
+    }
+
+    ctx.push.toVoiceChannel(channelId, { soundId });
+  },
+});
+```
+
+```tsx
+// client: rendered in the voice panel for the whole voice session
+const Soundboard = ({ channelId }: { channelId: number }) => {
+  const { enabled, play } = useAudio(75);
+
+  usePush<TPlugin>(async ({ soundId }) => {
+    if (!enabled) return;
+
+    const response = await actions.fetchPluginRoute("soundboard", `/sounds/${soundId}`);
+
+    if (!response.ok) return;
+
+    const sound = await response.blob();
+
+    await play(sound);
+  });
+
+  return <SoundboardButton channelId={channelId} />;
+};
+
+const components: TPluginComponentsMapBySlotId = {
+  [PluginSlot.VOICE_CONTROLS]: [Soundboard],
+};
+```
+
+`VOICE_CONTROLS` is what keeps the listener alive: it is mounted from the moment the user joins voice until they leave, whatever channel they are reading. Leave it unrestricted, or a role you restricted stops hearing as well as playing; use `useCanUseAction` to disable the button instead. Like every slot but `CONNECT_SCREEN`, it only renders for users holding `USE_PLUGINS`.

@@ -16,7 +16,9 @@ const onLoad = (ctx: PluginContext) => {
 };
 ```
 
-Events are notifications about things that **already happened**. A handler cannot change or stop them: for that you want [hooks](./hooks), which run before the write.
+Events are notifications about things that **already happened**. A handler cannot change or stop them: for that you want [hooks](/docs/plugins/server/hooks), which run before the write.
+
+Nothing that happens in a direct message is reported: its messages, reactions, pins and calls are private, even from the plugin a conversation is with, which reads its messages through [`dms.onMessage`](/docs/plugins/server/messages#direct-messages).
 
 `on` returns an unsubscribe function, and `ctx.events.off(event, handler)` does the same if you kept the handler around. Neither is needed for cleanup on unload: every subscription is removed when the plugin unloads.
 
@@ -41,7 +43,7 @@ Events are notifications about things that **already happened**. A handler canno
 | ----------------- | --------------------------------------------------------------------------- |
 | `message:created` | `{ messageId, channelId, userId, pluginId, content, textContent, parentMessageId, replyToMessageId, fileIds }` |
 | `message:updated` | `{ messageId, channelId, userId, editedBy, pluginId, content, textContent }` |
-| `message:deleted` | `{ messageId, channelId }`                                                  |
+| `message:deleted` | `{ messageId, channelId, parentMessageId }`                                 |
 | `message:pinned`  | `{ messageId, channelId, userId? }`                                         |
 | `message:unpinned`| `{ messageId, channelId, userId? }`                                         |
 | `reaction:added`  | `{ messageId, channelId, userId?, pluginId?, emoji }`                       |
@@ -49,9 +51,23 @@ Events are notifications about things that **already happened**. A handler canno
 
 `content` is the sanitized HTML body; `textContent` is the plain text of it. `userId` and `pluginId` are `null` when the message came from the other kind of author, so a message sent by a plugin has a `pluginId` and no `userId`. On `message:updated`, `editedBy` is the user who made the edit, which is not always the author.
 
-On `message:created`, `parentMessageId` is set for a reply in a thread and `replyToMessageId` for an inline reply; both are `null` otherwise. `fileIds` are the attachments, which [`ctx.files.getPath`](./messages#reading-attachments) turns into paths on disk, so a thread-aware bot or a file scanner never needs a `messages.get` per message.
+On `message:created`, `parentMessageId` is set for a reply in a thread and `replyToMessageId` for an inline reply; both are `null` otherwise. `fileIds` are the attachments, which [`ctx.files.getPath`](/docs/plugins/server/messages#reading-attachments) turns into paths on disk, so a thread-aware bot or a file scanner never needs a `messages.get` per message.
+
+On `message:deleted`, `parentMessageId` is the thread the message was a reply in. Deleting a thread's first message deletes its replies too, and each fires its own `message:deleted` with that parent.
+
+For a slash command, `textContent` is the command as typed with [sensitive arguments](/docs/plugins/server/commands#arguments) replaced by `****`, and `content` is the stored command chip.
 
 Messages and reactions your own plugin creates also raise these events. Check `pluginId` before reacting, or you can build yourself a loop.
+
+### Threads
+
+| Event               | Payload                                                     | When |
+| ------------------- | ----------------------------------------------------------- | ---- |
+| `thread:created`    | `{ parentMessageId, channelId, replyId, userId, pluginId }` | The first reply to a message, from a user or a plugin |
+| `thread:followed`   | `{ parentMessageId, channelId, userId }`                    | The user follows it, by pressing follow, by replying, by being mentioned, or through [`threads.follow`](/docs/plugins/server/threads#following) |
+| `thread:unfollowed` | `{ parentMessageId, channelId, userId }`                    | The user stopped following it |
+
+`replyId` is the reply that started the thread, and as on `message:created`, exactly one of `userId` and `pluginId` is set. A thread whose replies have all been deleted is gone, so the next reply to that message starts it again and fires `thread:created` again. A reply also raises `message:created`, so a bot that only needs to know a thread exists can listen for `thread:created` instead of checking every message for a `parentMessageId`. Following fires only when something changed: following a thread twice fires once.
 
 ### Channels, Categories and Roles
 
@@ -69,6 +85,8 @@ Messages and reactions your own plugin creates also raise these events. Check `p
 | `role:assigned`    | `{ userId, roleId }`                           |
 | `role:removed`     | `{ userId, roleId }`                           |
 
+`channel:permissions_updated` fires when a role's or user's overrides on a channel are saved or cleared, from the channel settings or from any plugin. Its payload is `{ channelId, target, permissions }`: `target` is `{ roleId }` or `{ userId }`, the same as for `setPermissions`, and `permissions` lists what is allowed now, or is `null` when the overrides were cleared and the defaults apply again.
+
 ### Invites and Emojis
 
 | Event            | Payload                                  | When                                        |
@@ -76,8 +94,15 @@ Messages and reactions your own plugin creates also raise these events. Check `p
 | `invite:created` | `{ inviteId, code, creatorId, roleId }`  | `roleId` is `null` for an invite with no role |
 | `invite:used`    | `{ code, userId }`                       | Someone registered with it and is now `userId` |
 | `emoji:created`  | `{ emojiId, name, userId }`              | Once per emoji, so an upload of five fires five times |
+| `invite:deleted` | `{ inviteId, code }`                     | An admin deleted it |
+| `emoji:updated`  | `{ emojiId, name, previousName }`        | It was renamed |
+| `emoji:deleted`  | `{ emojiId, name }`                      | From the server settings or from any plugin |
 
 `invite:used` is what an invite tracker needs: it fires right after `user:created`, only for an account that was created with an invite.
+
+### Server
+
+`server:settings_updated` fires every time an admin saves the server settings. Its payload is the new public settings, the same object [`ctx.server.getSettings`](/docs/plugins/server/data#server-settings) returns. A save that only changed private fields fires it too, so treat it as a signal to refresh rather than a sign that something you read changed.
 
 ### Voice
 
@@ -89,11 +114,11 @@ Messages and reactions your own plugin creates also raise these events. Check `p
 | `voice:producer_removed`    | `{ channelId, userId, kind, producerId }`   |
 | `voice:state_updated`       | `{ channelId, userId, state }`              |
 
-A voice channel's runtime is created when the first user joins and closed when the last one leaves. These are the events to wait for before touching the [Voice](./voice) API: there is no router to get before the runtime exists.
+A voice channel's runtime is created when the first user joins and closed when the last one leaves. These are the events to wait for before touching the [Voice](/docs/plugins/server/voice) API: there is no router to get before the runtime exists.
 
-A producer is added when a user starts sending audio, video or a screen, and removed however that ends: stopped, disconnected, or the channel closing. `kind` is a `StreamKind`. These are what a recorder listens to, but they only fire from the moment you subscribe, so read [`ctx.voice.getProducers`](./voice#reading-the-channel) as well or you miss everyone who was already talking.
+A producer is added when a user starts sending audio, video or a screen, and removed however that ends: stopped, disconnected, or the channel closing. `kind` is a `StreamKind`. These are what a recorder listens to, but they only fire from the moment you subscribe, so read [`ctx.voice.getProducers`](/docs/plugins/server/voice#reading-the-channel) as well or you miss everyone who was already talking.
 
-`voice:state_updated` fires when someone in the channel mutes, deafens, or turns their camera or screen share on or off. `state` is their whole state after the change, `{ micMuted, soundMuted, webcamEnabled, sharingScreen, serverMuted }`, so compare it with what you saw last to tell which part changed. `serverMuted` is a [moderator's mute](./voice#moderation), which also fires this event. It is the event for AFK detection and speaking statistics. Joining is not a state change: read the initial state from [`ctx.voice.getState`](./voice#reading-the-channel) after `user:joined_voice`.
+`voice:state_updated` fires when someone in the channel mutes, deafens, or turns their camera or screen share on or off. `state` is their whole state after the change, `{ micMuted, soundMuted, webcamEnabled, sharingScreen, serverMuted }`, so compare it with what you saw last to tell which part changed. `serverMuted` is a [moderator's mute](/docs/plugins/server/voice#moderation), which also fires this event. It is the event for AFK detection and speaking statistics. Joining is not a state change: read the initial state from [`ctx.voice.getState`](/docs/plugins/server/voice#reading-the-channel) after `user:joined_voice`.
 
 ### Settings
 
@@ -101,11 +126,11 @@ A producer is added when a user starts sending audio, video or a screen, and rem
 | ------------- | ----------------- |
 | `setting:set` | `{ key, value }`  |
 
-Raised when one of **your own** plugin's settings is written, whether by an admin in the interface or by your own `set`. You never see other plugins' settings. See [Settings](./settings).
+Raised when one of **your own** plugin's settings is written, whether by an admin in the interface or by your own `set`. You never see other plugins' settings. See [Settings](/docs/plugins/server/settings).
 
 ### Handler Rules
 
-- Handlers time out after 10 seconds. Kick off longer work and return.
+- Handlers time out after 10 seconds. Kick off longer work and return, with [`ctx.signal`](/docs/plugins/overview#stopping-work) to stop it when the plugin unloads.
 - A handler that throws or times out is logged to the server log; the other handlers still run.
 - Handlers run for events triggered by anyone, including other plugins.
 - Emission is fire and forget. Nothing waits for your handler, so a slow one delays nothing, and returning early does not skip the operation.

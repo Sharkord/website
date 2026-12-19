@@ -1,0 +1,147 @@
+---
+title: Migrating to SDK v3
+description: Move a plugin from SDK v2 to SDK v3.
+icon: GitCompareArrows
+---
+
+SDK v3 replaces per handler access settings with permissions your plugin declares, and removes the full-screen slot and `usePlaybackDeviceId`.
+
+### Checklist
+
+- [ ] Set `sdkVersion` to `3` in `manifest.json`.
+- [ ] Replace `requires` on commands, actions and HTTP routes.
+- [ ] Replace the `FULL_SCREEN` slot with pages.
+- [ ] Replace `usePlaybackDeviceId` with `useVoiceDevices`.
+- [ ] Stop posting into direct messages between users.
+- [ ] Stop relying on events, hooks or reads in direct messages.
+- [ ] Match `textContent` as plain text, without HTML entities.
+- [ ] Pass the thread to `sendMessage` as `{ parentMessageId }`.
+- [ ] Replace `MultiSelect` with `Combobox`.
+
+### Replace `requires`
+
+If the handler must always need a Sharkord permission, use `requiresNativePermission`. Admins cannot override it.
+
+```ts
+// v2
+ctx.commands.register({ name: "purge", requires: Permission.MANAGE_MESSAGES, executes: purge });
+
+// v3
+ctx.commands.register({ name: "purge", requiresNativePermission: Permission.MANAGE_MESSAGES, executes: purge });
+```
+
+If admins should decide who can use it, declare a [plugin permission](/docs/plugins/security#plugin-permissions). One permission can protect several handlers.
+
+```ts
+ctx.permissions.register([{ key: "skip", name: "Skip songs", defaultAccess: "everyone" }]);
+
+ctx.commands.register({ name: "skip", requiresPermission: "skip", executes: skip });
+ctx.actions.register({ name: "skip", requiresPermission: "skip", executes: skip });
+ctx.http.post("/skip", skipHandler, { requiresPermission: "skip" });
+```
+
+Handlers without either field are open to anyone with `USE_PLUGINS`. HTTP routes without options are public.
+
+### Replace the full-screen slot
+
+```tsx
+// v2
+export const components = { [PluginSlot.FULL_SCREEN]: [Dashboard] };
+ctx.ui.enable({ full_screen: Permission.MANAGE_MESSAGES });
+
+// v3
+export const pages: TPluginPages = [{ id: "dashboard", label: "Dashboard", component: Dashboard }];
+ctx.ui.enable({ pages: Permission.MANAGE_MESSAGES });
+```
+
+### Replace `usePlaybackDeviceId`
+
+```tsx
+// v2
+const playbackId = usePlaybackDeviceId();
+
+// v3
+const { playbackId } = useVoiceDevices();
+```
+
+### Direct messages between users
+
+`ctx.messages.send` no longer posts into a conversation between two users. A plugin has its own conversations with users instead, see [Direct Messages](/docs/plugins/server/messages#direct-messages).
+
+```ts
+// v2: posting into the DM between two users
+await ctx.messages.send(dmChannelId, "<p>Reminder</p>");
+
+// v3: the plugin messages each user itself
+ctx.dms.onMessage(async (message) => {
+  // answer, or ignore
+});
+
+await ctx.dms.send(userId, "<p>Reminder</p>");
+```
+
+`ctx.dms.send` needs an `onMessage` handler, because the user can answer. If your plugin should not take messages, decide whether a message in a channel the user can see fits better.
+
+### Direct messages are private
+
+Plugins no longer see anything that happens in a direct message. No event fires for one, and no hook runs, including for its attachments. `ctx.messages.get` and `list` answer as if the message or channel did not exist, `pin`, `react` and `delete` refuse with `Message not found`, and `ctx.files.getPath` returns `undefined` for an attachment. Client events such as `message:created` skip direct messages too.
+
+The one exception is a conversation with your own plugin, which you read through `ctx.dms.onMessage` and `ctx.messages`. A moderation or logging plugin that covered direct messages in v2 has to accept that it no longer can.
+
+### `textContent` is plain text
+
+`textContent` in events, hooks and `dms.onMessage` used to keep the HTML entities of the stored message and to run paragraphs together. It is now the text people read: entities are decoded and every paragraph, line break or list item starts a new line.
+
+```ts
+// before
+if (textContent.includes("rock &amp; roll")) {}
+
+// after
+if (textContent.includes("rock & roll")) {}
+```
+
+A check that matched across two paragraphs as one word, such as `"helloworld"` for `<p>hello</p><p>world</p>`, now sees `"hello\nworld"`.
+
+### `sendMessage` takes options
+
+The client action `sendMessage` took the thread root as its third argument. It now takes an options object, which can also carry [files](/docs/plugins/client/navigation#sending-files).
+
+```ts
+// before
+await actions.sendMessage(channelId, "thread reply", parentMessageId);
+
+// after
+await actions.sendMessage(channelId, "thread reply", { parentMessageId });
+```
+
+A plain number in the third argument is a type error, and at runtime it is ignored, so the message lands in the main conversation instead of the thread.
+
+### Replace `MultiSelect`
+
+`MultiSelect` is removed from `@sharkord/ui`. Use `Combobox` with `multiple`. It takes the same `options`, `value` and `onChange`, and adds a search field:
+
+```tsx
+// before
+import { MultiSelect } from "@sharkord/ui";
+
+<MultiSelect options={options} value={tags} onChange={setTags} placeholder="Pick tags" />
+
+// after
+import { Combobox } from "@sharkord/ui";
+
+<Combobox multiple options={options} value={tags} onChange={setTags} placeholder="Pick tags" />
+```
+
+Without `multiple`, `Combobox` picks a single value, still passed as an array of at most one item. To pick users, channels or roles, use the [pickers](/docs/plugins/client/pickers) instead.
+
+### Existing servers
+
+Plugins with custom command, action or HTTP route settings are disabled on upgrade, and those settings are removed. Component, page and notification settings are kept. After updating, review the plugin under **Server Settings → Plugins → Permissions** and enable it again.
+
+### Errors
+
+| Message | Fix |
+| --- | --- |
+| `This plugin was built for SDK v2, but this server runs SDK v3.` | Follow this guide. |
+| `requiresPermission '...' is not a registered plugin permission.` | Register it with `ctx.permissions.register()` first. |
+| `Plugins can only send to their own direct messages.` | Use `ctx.dms.send`, see above. |
