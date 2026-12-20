@@ -18,8 +18,8 @@ Each guide covers one version step. To update across several versions, follow th
 
 ### General steps
 
-1. Update `@sharkord/plugin-sdk` to the release that ships the new SDK version.
+1. Run `bun run setup` to update the SDK and the builder.
 2. Follow the guide for that version.
 3. Set `sdkVersion` in `manifest.json` to the new version.
-4. Rebuild, then fix every type error.
+4. Run `bun dev`, then fix every build and type error.
 5. Install the plugin on a test server, check its logs and try what it does.

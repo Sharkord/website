@@ -28,9 +28,7 @@ The plugin needs a public GitHub repository. Set `GITHUB_TOKEN` in `.env`, a [pe
 bun run publish
 ```
 
-The scaffold's `publish.ts` passes `repo: "owner/repo"`. Change it to your repository, or remove it to use the `origin` remote.
-
-It then:
+It publishes to the repository of your `origin` remote, then:
 
 1. Builds the plugin.
 2. Creates a GitHub release tagged `v<version>` and uploads the `.tar.gz` and the version file.
@@ -40,7 +38,7 @@ Once the PR is merged, every server sees the new version.
 
 - **Bump `version` in `package.json` first.** Publishing fails if the tag or the registry version already exists.
 - **Screenshots, tags, categories and `verified` live only in the registry.** Publishing never changes them. Add screenshots and tags by editing `plugin.json` in the PR or in a later one.
-- **`pr: false`** in `publish.ts` only creates the release, without the PR.
+- **To skip the PR**, call `publish({ pr: false })` from `@sharkord/plugin-builder` in your own script. It only creates the release.
 
 <Alert type="info" title="sdkVersion pins compatibility">
   Servers only offer versions whose `sdkVersion` matches theirs. Publish a new

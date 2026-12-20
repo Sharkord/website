@@ -25,7 +25,7 @@ actions.openPluginPage("example-plugin", "tasks", { taskId: "42" });
 
 For a thread reply, pass both the thread's parent ID and the reply's message ID. Sharkord opens the thread and highlights the reply. For a regular message, Sharkord chooses the channel, voice chat or DM view from the channel ID.
 
-`openUserSettings` opens on the first tab, or on the one you pass: `profile`, `devices`, `hotkeys`, `password`, `sessions`, `notifications`, `others` or `delete-account`. Pass `{ pluginId }` to open a plugin's own tab, the one its [`USER_SETTINGS`](/docs/plugins/client/components) component renders in. A tab the user cannot see, such as `hotkeys` on a touch screen or a plugin tab they have no access to, opens the first tab instead. When the settings are already open, Sharkord switches to the tab you asked for.
+`openUserSettings` opens on the first tab, or on the one you pass: `profile`, `devices`, `screen-sharing`, `hotkeys`, `password`, `sessions`, `notifications`, `others` or `delete-account`. Pass `{ pluginId }` to open a plugin's own tab, the one its [`USER_SETTINGS`](/docs/plugins/client/components) component renders in. A tab the user cannot see, such as `hotkeys` on a touch screen or a plugin tab they have no access to, opens the first tab instead. When the settings are already open, Sharkord switches to the tab you asked for.
 
 `openPluginPage` takes a plugin ID and the ID from that plugin's `pages` export. An optional third argument passes values to the page, see [opening a page with values](/docs/plugins/client/pages#opening-a-page-with-values). Only pages visible to the user in the sidebar can open. Unknown pages, unavailable channels and unknown profiles leave the current view unchanged.
 

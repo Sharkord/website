@@ -4,10 +4,11 @@ description: Move a plugin from SDK v2 to SDK v3.
 icon: GitCompareArrows
 ---
 
-SDK v3 replaces per handler access settings with permissions your plugin declares, and removes the full-screen slot and `usePlaybackDeviceId`.
+SDK v3 replaces per handler access settings with permissions your plugin declares, and removes the full-screen slot and `usePlaybackDeviceId`. The plugin builder changed with it, so start by setting up the project tooling again.
 
 ### Checklist
 
+- [ ] Set up the project tooling again.
 - [ ] Set `sdkVersion` to `3` in `manifest.json`.
 - [ ] Replace `requires` on commands, actions and HTTP routes.
 - [ ] Replace the `FULL_SCREEN` slot with pages.
@@ -17,6 +18,37 @@ SDK v3 replaces per handler access settings with permissions your plugin declare
 - [ ] Match `textContent` as plain text, without HTML entities.
 - [ ] Pass the thread to `sendMessage` as `{ parentMessageId }`.
 - [ ] Replace `MultiSelect` with `Combobox`.
+
+### Set up the project tooling again
+
+Plugins created from the example before SDK v3 carry their own `build.ts` and `publish.ts`. The builder now does that work itself through the `sharkord-plugin` CLI. Moving over also installs the v3 SDK.
+
+1. Replace `scripts/setup.ts` with the current one and run it. It now clones Sharkord's `main` branch, the released one, and moves clones made from `development` over to it.
+
+   ```bash
+   curl -o scripts/setup.ts https://raw.githubusercontent.com/Sharkord/plugin-example/main/scripts/setup.ts
+   bun run setup
+   ```
+
+2. Point the scripts in `package.json` at the CLI.
+
+   ```json
+   "scripts": {
+     "dev": "sharkord-plugin dev",
+     "build": "sharkord-plugin build",
+     "publish": "sharkord-plugin publish",
+     "setup": "bun scripts/setup.ts"
+   }
+   ```
+
+3. Delete `build.ts` and `publish.ts`. The CLI installs into `SHARKORD_PLUGINS_PATH`, reads the SDK version from the installed SDK and publishes to your `origin` remote. If you added steps of your own, keep them in a script that calls `build()` or `publish()` from `@sharkord/plugin-builder`, and drop the `sdkVersion` and `repo` options you passed before.
+
+4. Run `bun dev`. It rebuilds on every save and installs into `SHARKORD_PLUGINS_PATH`. Use `bun run build` only for release builds.
+
+What behaves differently:
+
+- **`manifest.json` is no longer rewritten.** You set `sdkVersion` yourself, and every build stops when it differs from the installed SDK. `version` still comes from `package.json`, written into the built manifest only.
+- **Outdated checkouts are reported.** The CLI warns when `.repos/sharkord` or `.repos/plugin-builder` is behind, and `publish` refuses to run with an outdated builder. `bun run setup` updates both.
 
 ### Replace `requires`
 
@@ -143,5 +175,7 @@ Plugins with custom command, action or HTTP route settings are disabled on upgra
 | Message | Fix |
 | --- | --- |
 | `This plugin was built for SDK v2, but this server runs SDK v3.` | Follow this guide. |
+| `manifest.json targets SDK v2 but the installed SDK is v3.` | Set `sdkVersion` to `3` in `manifest.json`. |
+| `manifest.json targets SDK v3 but the installed SDK is v2.` | Run `bun run setup`. |
 | `requiresPermission '...' is not a registered plugin permission.` | Register it with `ctx.permissions.register()` first. |
 | `Plugins can only send to their own direct messages.` | Use `ctx.dms.send`, see above. |

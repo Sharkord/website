@@ -30,7 +30,8 @@ Upgrade this Sharkord plugin to SDK v3.
 Follow the migration guide at https://sharkord.com/docs/plugins/migrations/v3.mdx.
 For anything the guide links to, read the page from https://sharkord.com/llms.txt.
 
-- Update the @sharkord/plugin-sdk dependency and set sdkVersion in manifest.json.
+- Set up the project tooling as the guide describes, run `bun run setup`, and set
+  sdkVersion in manifest.json.
 - For every handler that used `requires`, tell me whether you kept it as a native
   permission or turned it into a plugin permission, and why. Ask me when unsure.
 - Rebuild and fix every type error until the build passes.
