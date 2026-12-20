@@ -1,0 +1,25 @@
+---
+title: Overview
+description: Update a plugin to a new SDK version.
+icon: ListChecks
+---
+
+Every plugin declares the SDK version it was built for in the `sdkVersion` field of its `manifest.json`. A server only loads plugins built for its own SDK version, so a plugin built for an older version fails to install or load until it is updated.
+
+When that happens, the plugin's load error names both versions and links to this section.
+
+### Guides
+
+Each guide covers one version step. To update across several versions, follow them in order. You can also [let an AI assistant do it](/docs/plugins/migrations/ai).
+
+| Version | Guide |
+| --- | --- |
+| SDK v2 to v3 | [Migrating to SDK v3](/docs/plugins/migrations/v3) |
+
+### General steps
+
+1. Run `bun run setup` to update the SDK and the builder.
+2. Follow the guide for that version.
+3. Set `sdkVersion` in `manifest.json` to the new version.
+4. Run `bun dev`, then fix every build and type error.
+5. Install the plugin on a test server, check its logs and try what it does.

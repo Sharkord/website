@@ -23,24 +23,18 @@ Plugin client code is loaded from your server and executed on your app's own ori
 
 The admin who installs a plugin makes that decision for everyone connected to the server.
 
-### Capability Access
+### Plugin Permissions
 
-Commands, actions and UI slots are capabilities an admin can restrict to roles, from the plugin's permissions tab. Changing those rules needs `MANAGE_PLUGIN_PERMISSIONS`, which is its own permission because anyone holding it can grant those capabilities to themselves.
+Plugins declare their own [permissions](/docs/plugins/permissions) that admins grant to roles. A plugin grant never bypasses a native Sharkord permission.
 
-An unconfigured capability falls back to whatever the plugin declared with `requires`, and to public if it declared nothing. Two things follow:
-
-- A plugin's declaration can only **narrow**, so it cannot use `requires` to hand itself more access than a user already has.
-- An admin can override it in **either** direction, including opening a capability to everyone.
-
-That makes `requires` a default, not a guarantee. A plugin author who needs a hard rule checks `ctx.permissions` inside the handler. Hiding a UI component is presentation only: the server refuses nothing on its basis.
 
 ### Plugin HTTP Routes
 
-Plugins can register [HTTP routes](./http) under `/plugins/<plugin-id>/`. A route is public unless the plugin passed `auth` or `requires`, because a webhook receiver has to be. When it did, the host resolves the caller and answers `401` or `403` before the handler runs.
+[HTTP routes](/docs/plugins/server/http) with a named grant, a native permission or `auth: true` always require a signed-in caller. A route registered without options is public, so only do that for intentionally public handlers. Verify incoming webhook signatures yourself.
 
-Routes are capabilities too, so an admin can restrict one to roles, and restricting a public route forces authentication on it. The reverse does not hold: an admin widening access cannot strip `auth` off a route whose handler expects a caller.
+### Migrating from SDK v2
 
-Every plugin route shares one rate limit. Assume any route a plugin left public is reachable by anyone on the internet who can find the URL.
+See [Migrating to SDK v3](/docs/plugins/migrations/v3). Plugins with custom command, action or HTTP route settings are disabled when the server updates, so review their new permissions before enabling them again.
 
 ### Reducing the Risk
 
@@ -52,7 +46,7 @@ Every plugin route shares one rate limit. Assume any route a plugin left public 
 
 ### About the Marketplace
 
-Downloads from the [marketplace](./marketplace) are checked against the checksum published in the registry, so you get the file the author published. The archive is also refused if any entry would write outside the plugin's own folder, if its manifest names a different plugin than the one being installed, or if its `sdkVersion` does not match the server's.
+Downloads from the [marketplace](/docs/plugins/marketplace) are checked against the checksum published in the registry, so you get the file the author published. The archive is also refused if any entry would write outside the plugin's own folder, if its manifest names a different plugin than the one being installed, or if its `sdkVersion` does not match the server's.
 
 That is all any of it guarantees. Every one of those checks is about the file arriving intact and in the right place, not about what the code does once it runs.
 
@@ -60,8 +54,8 @@ The marketplace is open to anyone. A listing is not a review, and the `verified`
 
 ### For Plugin Authors
 
-- **Validate everything that comes from a user**: action payloads, HTTP bodies, and anything read back from `ctx.userData`. [Command arguments](./commands#arguments-are-validated) are the one exception, checked against their declared types before your handler runs, and even there the check stops at the type. The [contract](./contract) is compile-time typing, not runtime validation.
-- **Assume your public HTTP routes are called by strangers.** Use `auth` or `requires` where the route is for your own UI, and verify a shared secret or signature where it is a webhook.
-- **Keep secrets in `secret` [settings](./settings) or in files under `ctx.dataPath`**, never in the client bundle. `client/index.js` is served unauthenticated to every browser, so anything in it is public. Command arguments that carry secrets should be marked `sensitive`, which keeps the value out of the message chip. Plugin logs never carry command arguments at all; the server activity log does.
-- **Do not rely on `requires` alone** for anything that must never run for the wrong caller. Check `ctx.permissions` in the handler.
+- **Validate everything that comes from a user**: action payloads (an action's [`validate`](/docs/plugins/server/actions#validate-the-payload) is the place), HTTP bodies, and anything read back from `ctx.userData`. [Command arguments](/docs/plugins/server/commands#arguments-are-validated) are the one exception, checked against their declared types before your handler runs, and even there the check stops at the type. The [contract](/docs/plugins/contract) is compile-time typing, not runtime validation.
+- **Assume your public HTTP routes are called by strangers.** Use `auth` or `requiresPermission` where the route is for your own UI, and verify a shared secret or signature where it is a webhook.
+- **Keep secrets in `secret` [settings](/docs/plugins/server/settings) or in files under `ctx.dataPath`**, never in the client bundle. `client/index.js` is served unauthenticated to every browser, so anything in it is public. Command arguments that carry secrets should be marked `sensitive`, which masks the value in the message chip and server activity log. Set `logPayload: false` on actions that receive private data.
+- **Check the request scope.** Verify channel access and resource ownership in the handler.
 - **Document what your plugin talks to and why.** People installing it are trusting you.

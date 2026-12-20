@@ -1,0 +1,202 @@
+---
+title: Basics
+description: Read state, call the server and store data from the browser.
+icon: Monitor
+---
+
+`@sharkord/plugin-sdk/client` is the browser half of the SDK. Use it to read Sharkord's state, call your server [actions](/docs/plugins/server/actions), receive pushes and store per-user data. The other pages in this section cover components, the composer, messages, voice and the rest of the client API.
+
+```ts
+import {
+  actions,
+  createCallAction,
+  useCanUseAction,
+  useCanUseCommand,
+  useChannelPermission,
+  useClientEvent,
+  useComposer,
+  useDialog,
+  useHotkey,
+  useHotkeyBinding,
+  usePush,
+  useSettings,
+  useStoreSelector,
+  useToast,
+  useUserData,
+  useVoiceControls,
+  useVoiceDevices,
+} from "@sharkord/plugin-sdk/client";
+```
+
+The module reads `window.__SHARKORD_STORE__` when it loads, so it only works inside a plugin bundle Sharkord served.
+
+### Reading State
+
+Read the store for what the whole app knows. For what a component's own position implies, use the [props its slot passes](/docs/plugins/client/components#slot-props): `selectedChannelId` is the wrong answer inside a thread, and nothing here says which message or member a row belongs to.
+
+
+```tsx
+import { useStoreSelector } from "@sharkord/plugin-sdk/client";
+
+const SelectedChannel = () => {
+  const channelId = useStoreSelector((state) => state.selectedChannelId);
+
+  return <span>Selected channel: {channelId ?? "none"}</span>;
+};
+```
+
+The selector runs against this state:
+
+| Field                   | Type                                |
+| ----------------------- | ----------------------------------- |
+| `users`                 | public users on the server          |
+| `channels`              | channels                            |
+| `categories`            | channel categories                  |
+| `roles`                 | roles                               |
+| `emojis`                | custom emojis                       |
+| `plugins`               | loaded plugins with UI              |
+| `ownUserId`             | `number \| undefined`               |
+| `selectedChannelId`     | `number \| undefined`               |
+| `selectedDmChannelId` | Open direct message channel ID, or `undefined` |
+| `activeThread` | `{ channelId, parentMessageId }` or `undefined`. An open sidebar thread takes priority. |
+| `activePluginPage` | `{ pluginId, pageId }` of the open plugin page, or `undefined` |
+| `currentVoiceChannelId` | Voice channel joined on this device, or `undefined` |
+| `ownVoiceState` | `{ micMuted, soundMuted, webcamEnabled, sharingScreen, serverMuted }` while connected |
+| `voiceMap` | Visible voice channels keyed by channel ID. Each entry has `activeSince` and `users` keyed by user ID with the same voice flags. |
+| `speakingUserIds` | Participants detected speaking on this device in the current call |
+| `unreadCounts` | Unread count by visible channel ID, including DMs |
+| `totalUnreadCount` | Total across those channels |
+| `unreadMentionChannelIds` | Visible channels with unread mentions in loaded messages, plus unread DMs |
+| `typingUserIds` | Other users typing in the selected channel or DM |
+| `threadTypingUserIds` | Other users typing in the active thread |
+| `loadedPinnedMessages` | Pinned messages in the selected channel or DM's loaded history. Older pins outside that history require a separate lookup. |
+| `permissions` | The current user's global permissions, including owner privileges |
+| `channelPermissions` | Allowed channel permissions by visible channel ID. Global permission checks still apply. |
+| `theme` | Resolved color scheme, `light` or `dark` |
+| `language` | Interface language code |
+| `isMobile` | Whether the channel list uses the mobile layout |
+| `leftSidebarOpen`, `rightSidebarOpen` | Visibility of the channel and member lists |
+| `threadSidebarOpen`, `voiceChatSidebarOpen` | Open state of the thread and voice chat sidebars |
+| `hotkeysEnabled` | Whether keyboard shortcuts are enabled |
+| `publicSettings` | Public server settings, or `undefined` before loading |
+
+For example, a voice overlay can show who is speaking. Only the IDs change when a participant starts or stops talking.
+
+```tsx
+import { useStoreSelector } from "@sharkord/plugin-sdk/client";
+
+const Speakers = () => {
+  const ids = useStoreSelector((state) => state.speakingUserIds);
+  const users = useStoreSelector((state) => state.users);
+
+  const speakers = users.filter((user) => ids.includes(user.id));
+  const names = speakers.map((user) => user.name);
+
+  return names.length ? <span>Speaking: {names.join(", ")}</span> : null;
+};
+```
+
+Use permission fields to decide which controls to show. Always validate privileged operations on the server.
+
+<Alert type="info" title="Return a stable reference">
+  The selector must return the same reference for unchanged state. Reading a
+  field (`(state) => state.users`) is fine; building a new array or object on
+  every call re-renders forever. Memoize those with `createSelector`, which the
+  host exposes on `window.__SHARKORD_EXPOSED_LIBS__`.
+</Alert>
+
+### Calling the Server
+
+```tsx
+import { createCallAction } from "@sharkord/plugin-sdk/client";
+import type { TPlugin } from "../types";
+
+const callAction = createCallAction<TPlugin>();
+
+const SumButton = () => {
+  const onClick = async () => {
+    const result = await callAction("sum", { a: 1, b: 2 });
+  };
+
+  return <button onClick={onClick}>Calculate</button>;
+};
+```
+
+Call `createCallAction` once at module scope. The [contract](/docs/plugins/contract) checks the action name, the payload, and the response. See [Actions](/docs/plugins/server/actions).
+
+The channel the user has open is sent along with every call, so the server hands your action an [`invoker.channelId`](/docs/plugins/server/commands#the-invoker) without you passing one. It is checked against that user's channel permissions before your handler runs.
+
+### Receiving Pushes
+
+The server can send your clients anything at any time, without them asking:
+
+```ts
+// server
+ctx.push.toUser(userId, { kind: "rolled", value: 6 });
+ctx.push.toUsers([1, 2, 3], data);
+ctx.push.toAll(data);
+ctx.push.toVoiceChannel(channelId, data);
+await ctx.push.toChannel(channelId, data); // everyone online who can see it
+await ctx.push.toPermission("view-stats", data); // everyone granted it
+```
+
+```tsx
+// client
+usePush<TPlugin>((data) => setLast(data));
+```
+
+Pushes are addressed on the server, so a user who is not a recipient never receives one. `toVoiceChannel` reaches everyone connected to that voice channel at that moment, and nobody when it is empty. `toAll` reaches every user currently online. A push cannot exceed 64 KB of JSON, and there is no delivery guarantee: a user who is offline, or who connects a second later, does not get it. Use it for live updates, not for state that has to arrive. After a dropped connection, fetch what you keep again on [`connection:restored`](/docs/plugins/client/events).
+
+### Public Settings
+
+`useSettings` returns the [settings you registered](/docs/plugins/server/settings#reading-them-on-the-client) with `public: true`, with their defaults filled in. There is nothing to load: the values arrive with the rest of the server's state, and the component re-renders when an admin changes one.
+
+```tsx
+import { useSettings } from "@sharkord/plugin-sdk/client";
+
+const Badge = () => {
+  const settings = useSettings<TPlugin>();
+
+  if (!settings["show-badge"]) return null;
+
+  return <span>New</span>;
+};
+```
+
+Settings that are not public are not in the object. It is read only: admins change settings in the plugin's settings tab, and per-user choices belong in `useUserData`.
+
+### Per-User Storage
+
+`useUserData` is the browser side of `ctx.userData`: one JSON object per user per plugin, stored on the server.
+
+```tsx
+import { useUserData } from "@sharkord/plugin-sdk/client";
+
+const Preferences = () => {
+  const { data, loading, save } = useUserData<TPlugin>();
+
+  if (loading) return null;
+
+  return (
+    <button onClick={() => save({ ...data, compact: !data.compact })}>
+      Toggle
+    </button>
+  );
+};
+```
+
+A user can only read and write their **own** data, and the object is capped at 64 KB of JSON. Saving is rate limited like a command or action, and only works while the plugin is enabled, so a client cannot write rows for a plugin the server has never heard of. The server half can read and write anyone's with `ctx.userData.get / set / delete`. All of it is deleted when the plugin is removed. Since a user can write whatever they like here, treat it as user input on the server. See [Data](/docs/plugins/server/data).
+
+### Host Globals
+
+The store and the shared libraries reach your bundle through globals, which is why your plugin does not ship its own React:
+
+- `window.__SHARKORD_STORE__`: `getState`, `subscribe`, `actions`, `hooks`
+- `window.__SHARKORD_EXPOSED_LIBS__`: `createSelector`, `createCachedSelector`
+- `window.__SHARKORD_REACT__`, `__SHARKORD_REACT_JSX__`, `__SHARKORD_REACT_JSX_DEV__`, `__SHARKORD_REACT_DOM__`, `__SHARKORD_REACT_DOM_CLIENT__`
+
+The build tooling wires these up for you. Reach for them directly only when the SDK's helpers are not enough.
+
+### Reminder
+
+Client code is public and runs in every user's browser. Do not put secrets in it, and do not treat a check you made here as security. Enforce it in a server [action](/docs/plugins/server/actions).

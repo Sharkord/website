@@ -1,0 +1,60 @@
+---
+title: Context menus
+description: Add items to right-click menus.
+icon: MousePointerClick
+---
+
+Export `contextMenus` from your client entry point to add native actions when someone right-clicks an item. Sharkord handles focus, keyboard selection and closing the menu.
+
+```ts
+import { PluginSlot } from '@sharkord/plugin-sdk';
+import { actions, type TPluginContextMenus } from '@sharkord/plugin-sdk/client';
+
+export const contextMenus: TPluginContextMenus = {
+  [PluginSlot.USER_CONTEXT_MENU]: [
+    {
+      id: 'profile',
+      label: 'View profile',
+      onSelect: ({ userId }) => actions.openUserProfile(userId)
+    }
+  ]
+};
+```
+
+| Slot | Right-click target | Callback arguments |
+| --- | --- | --- |
+| `MESSAGE_CONTEXT_MENU` | Chat message | `{ messageId, channelId }` |
+| `USER_CONTEXT_MENU` | Member in the right sidebar | `{ userId }` |
+| `CHANNEL_CONTEXT_MENU` | Channel in the left sidebar | `{ channelId }` |
+| `CATEGORY_CONTEXT_MENU` | Category heading | `{ categoryId }` |
+| `VOICE_PARTICIPANT_CONTEXT_MENU` | Participant under a voice channel | `{ userId, channelId }` |
+| `ATTACHMENT_CONTEXT_MENU` | File card on a message | `{ fileId, messageId, channelId }` |
+
+Give each action a unique `id` within its menu, a `label` and an `onSelect` handler. The handler can be async. Pass a React component as `icon` to draw it beside the label. It receives the target IDs as props and can use hooks.
+
+A label can be a string or a function of the target. For example, this action keeps bookmarks in memory until the plugin reloads.
+
+```ts
+const bookmarks = new Set<number>();
+
+export const contextMenus: TPluginContextMenus = {
+  [PluginSlot.MESSAGE_CONTEXT_MENU]: [
+    {
+      id: 'bookmark',
+      label: ({ messageId }) =>
+        bookmarks.has(messageId) ? 'Remove bookmark' : 'Bookmark',
+      onSelect: ({ messageId }) => {
+        if (bookmarks.has(messageId)) {
+          bookmarks.delete(messageId);
+        } else {
+          bookmarks.add(messageId);
+        }
+      }
+    }
+  ]
+};
+```
+
+Use `visible: ({ channelId }) => channelId === 42` to limit a message action to one channel. Set `disabled` to a boolean or a function of the same target to keep an unavailable action visible. Sharkord evaluates `visible`, `label` and `disabled` when the menu opens. Keep these functions synchronous and free of side effects. Returning a blank label hides the item.
+
+Menu actions require `USE_PLUGINS`. You can restrict each menu separately through [slot permissions](/docs/plugins/client/components#restricting-a-slot). Check permissions again on the server for any privileged operation.

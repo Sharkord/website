@@ -11,6 +11,7 @@ There are eight:
 | Hook                    | Runs before                                                    | Can change      |
 | ----------------------- | -------------------------------------------------------------- | --------------- |
 | `onBeforeMessageSave`   | A message is stored, on both sends and edits                    | `content`       |
+| `onBeforeMessageDelete` | A user deletes a message, their own or someone else's         | nothing: a gate |
 | `onBeforeFileSave`      | Any file is stored: attachments, avatars, banners, emojis, logo | `bytes`, `originalName` |
 | `onBeforeChannelCreate` | A channel is created, by a person or a plugin                   | `name`          |
 | `onBeforeChannelDelete` | A channel is deleted, by a person or a plugin                   | nothing: a gate |
@@ -18,6 +19,8 @@ There are eight:
 | `onBeforeProfileUpdate` | A user saves their name or bio                                  | `name`, `bio`   |
 | `onBeforeVoiceJoin`     | Someone joins a voice channel                                   | nothing: a gate |
 | `onBeforeLogin`         | A login is accepted, after the password is checked              | nothing: a gate |
+
+No hook runs for a direct message, your own plugin conversations included: not for sending, editing or deleting it, its attachments, its reactions, its calls or deleting the conversation. Those pass through untouched. Use [`ctx.dms.onMessage`](/docs/plugins/server/messages#direct-messages) to handle messages sent to your plugin.
 
 ### The Three Answers
 
@@ -51,6 +54,20 @@ Mutating the payload does nothing: each handler gets its own copy.
 
 Hooks from several plugins run in order, each seeing the previous one's result, and the first refusal wins. Each handler is given 30 seconds. Every hook is unregistered when the plugin unloads.
 
+The second argument is a `signal`, aborted when the handler runs past its 30 seconds or the plugin unloads. A hook that asks an outside service should pass it on, so the request stops when the answer is no longer wanted:
+
+```ts
+ctx.hooks.onBeforeMessageSave(async (payload, signal) => {
+  const response = await fetch(MODERATION_URL, {
+    method: "POST",
+    body: payload.textContent,
+    signal,
+  });
+
+  if (!response.ok) return { reject: "Could not check this message." };
+});
+```
+
 <Alert type="info" title="Hooks are on the request path">
   A slow hook is a slow send, upload or login for the user. `onBeforeLogin` runs
   on an unauthenticated request, so a slow one slows down everyone signing in.
@@ -59,17 +76,47 @@ Hooks from several plugins run in order, each seeing the previous one's result, 
 ### Messages
 
 ```ts
-ctx.hooks.onBeforeMessageSave(async ({ content, textContent, channelId, userId, type, messageId }) => {});
+ctx.hooks.onBeforeMessageSave(
+  async ({ content, textContent, channelId, userId, type, messageId, parentMessageId, replyToMessageId }) => {}
+);
 ```
 
-| Field         | Notes                                                     |
-| ------------- | --------------------------------------------------------- |
-| `content`     | Sanitized HTML, which is also what an update must return  |
-| `textContent` | The plain text of that HTML, for matching against         |
-| `type`        | `MessageSaveType.CREATE` or `MessageSaveType.EDIT`        |
-| `messageId`   | Present on an edit, absent on a send                      |
+| Field              | Notes                                                    |
+| ------------------ | -------------------------------------------------------- |
+| `content`          | Sanitized HTML, which is also what an update must return |
+| `textContent`      | The plain text of that HTML, for matching against        |
+| `type`             | `MessageSaveType.CREATE` or `MessageSaveType.EDIT`       |
+| `messageId`        | Present on an edit, absent on a send                     |
+| `parentMessageId`  | The thread the message is posted in, or `null`           |
+| `replyToMessageId` | The message it replies to, or `null`                     |
 
-Match on the text and return HTML. A replacement is sanitized again, and one that leaves nothing behind is refused. Messages sent by plugins with [`ctx.messages.send`](./messages) do not run this hook.
+On an edit, `parentMessageId` and `replyToMessageId` are those of the stored message. A thread can have its own rules:
+
+```ts
+ctx.hooks.onBeforeMessageSave(async ({ textContent, parentMessageId }) => {
+  if (parentMessageId === null) return;
+
+  if (textContent.length > 500) {
+    return { reject: "Keep thread replies under 500 characters." };
+  }
+});
+```
+
+Match on the text and return HTML. A replacement is sanitized again, and one that leaves nothing behind is refused. Messages sent by plugins with [`ctx.messages.send`](/docs/plugins/server/messages) do not run this hook.
+
+`onBeforeMessageDelete` runs when a user deletes a message, including a moderator deleting someone else's. Refuse to keep it, or copy it somewhere before it is gone:
+
+```ts
+ctx.hooks.onBeforeMessageDelete(async ({ messageId, authorId, userId, textContent }) => {
+  if (await isUnderReview(messageId)) {
+    return { reject: "This message is part of an open report." };
+  }
+
+  await logDeletion({ authorId, deletedBy: userId, textContent });
+});
+```
+
+The payload has `messageId`, `channelId`, `parentMessageId`, `content` and `textContent` like a save, plus `authorId`, who wrote it (`null` for a plugin's message), and `userId`, who is deleting it. Deletions by plugins with `ctx.messages.delete` are not gated, and neither is a message removed because its last file was deleted.
 
 ### Files
 
@@ -135,7 +182,7 @@ ctx.hooks.onBeforeReaction(async ({ messageId, channelId, userId, emoji }) => {
 });
 ```
 
-A gate on **adding** a reaction. `emoji` is a unicode emoji or a custom emoji name, as the user sent it, so an allowlist has to account for both. Removing a reaction is never gated, so a user can always take back one they already placed, and reactions a plugin adds with [`ctx.messages.react`](./messages) do not run this hook.
+A gate on **adding** a reaction. `emoji` is a unicode emoji or a custom emoji name, as the user sent it, so an allowlist has to account for both. Removing a reaction is never gated, so a user can always take back one they already placed, and reactions a plugin adds with [`ctx.messages.react`](/docs/plugins/server/messages) do not run this hook.
 
 ### Profiles
 

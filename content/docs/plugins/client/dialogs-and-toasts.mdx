@@ -1,0 +1,125 @@
+---
+title: Dialogs and toasts
+description: Show native dialogs and in-app toasts.
+icon: MessageSquareMore
+---
+
+### Dialogs
+
+`useDialog()` opens a Sharkord dialog on desktop and a bottom drawer on mobile. Pass a title, an optional description and React content. The content runs in your plugin's context, so it can call the same hook to update or close the dialog.
+
+```tsx
+import { useDialog } from "@sharkord/plugin-sdk/client";
+import { useCallback, useState, type ChangeEvent } from "react";
+
+const PlaylistForm = () => {
+  const { updateDialog, closeDialog } = useDialog();
+  const [name, setName] = useState("");
+
+  const edit = useCallback((event: ChangeEvent<HTMLInputElement>) => {
+    const value = event.target.value;
+
+    setName(value);
+    updateDialog({ title: value || "New playlist" });
+  }, [updateDialog]);
+
+  return (
+    <>
+      <input aria-label="Playlist name" value={name} onChange={edit} />
+      <button onClick={closeDialog}>Close</button>
+    </>
+  );
+};
+
+export const PlaylistButton = () => {
+  const { openDialog } = useDialog();
+
+  const show = useCallback(() => {
+    openDialog({
+      title: "New playlist",
+      description: "Type a name to preview the title.",
+      content: <PlaylistForm />,
+    });
+  }, [openDialog]);
+
+  return <button onClick={show}>New playlist</button>;
+};
+```
+
+- `isOpen` tracks whether your plugin has a dialog open, including when the user dismisses it.
+- `openDialog(options)` opens or replaces your plugin's dialog. If Sharkord or another plugin already has a dialog open, the call does nothing.
+- `updateDialog(changes)` merges the fields you pass. Changing the title or description keeps the form state. Pass new `content` to show another step.
+- `closeDialog()` dismisses your plugin's dialog. Updates and closes have no effect when your plugin has no open dialog.
+
+Keep live state in the dialog content or use `updateDialog` to pass new props. Re-rendering the component that opened the dialog does not change the React element you passed earlier.
+
+### Confirming an Action
+
+`confirm(options)` from the same hook asks a yes or no question in Sharkord's own confirmation dialog, the one Sharkord uses before deleting a channel. It resolves `true` when the user confirms and `false` when they cancel.
+
+```tsx
+import { actions, useDialog } from "@sharkord/plugin-sdk/client";
+import { useCallback } from "react";
+
+export const ClearButton = () => {
+  const { confirm } = useDialog();
+
+  const clear = useCallback(async () => {
+    const confirmed = await confirm({
+      title: "Clear the queue?",
+      message: "Every track in the queue is removed.",
+      confirmLabel: "Clear",
+      variant: "danger",
+    });
+
+    if (!confirmed) return;
+
+    await actions.executePluginAction("my-plugin", "clear-queue");
+  }, [confirm]);
+
+  return <button onClick={clear}>Clear queue</button>;
+};
+```
+
+`variant: "danger"` styles the button for something that cannot be undone. The labels default to Confirm and Cancel in the user's language. Like `openDialog`, it never covers another dialog: when Sharkord or another plugin has one open, it resolves `false` straight away.
+
+### In-app toasts
+
+`useToast()` shows feedback inside Sharkord. Use `useNotify()` for browser or desktop notifications, or [`ctx.notifications.send`](/docs/plugins/server/data#notifications) to send one from the server. Toasts do not request system notification permission.
+
+```tsx
+import { useToast } from "@sharkord/plugin-sdk/client";
+import { useCallback } from "react";
+
+type Props = {
+  importTracks: () => Promise<void>;
+  undo: () => void;
+};
+
+export const ImportButton = ({ importTracks, undo }: Props) => {
+  const toast = useToast();
+
+  const run = useCallback(async () => {
+    const id = toast.loading("Importing tracks");
+
+    try {
+      await importTracks();
+      toast.success("Import complete", {
+        id,
+        description: "Your playlist is ready.",
+        duration: 8000,
+        action: { label: "Undo", onClick: undo },
+      });
+    } catch {
+      toast.error("Import failed", { id });
+    }
+  }, [toast, importTracks, undo]);
+
+  return <button onClick={run}>Import tracks</button>;
+};
+```
+
+- `success`, `error`, `warning`, `info` and `loading` accept a message and optional `id`, `description`, `duration` in milliseconds and `action`. Each returns a string ID or `undefined` if blocked.
+- Pass the same ID to replace a toast's message, variant and options. IDs are local to your plugin. Use `toast.dismiss(id)` to close one. Loading toasts stay open until updated or dismissed.
+- Each plugin can show up to five new toasts and system notifications combined per five seconds. At most five toasts can be active at once. Updates and dismissals still work at either limit.
+- Toasts close when the plugin unloads or the client disconnects.

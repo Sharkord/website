@@ -1,0 +1,21 @@
+{
+  "title": "Client",
+  "icon": "Monitor",
+  "defaultOpen": true,
+  "pages": [
+    "basics",
+    "components",
+    "pages",
+    "context-menus",
+    "message-rendering",
+    "events",
+    "messages",
+    "composer",
+    "navigation",
+    "dialogs-and-toasts",
+    "pickers",
+    "hotkeys",
+    "voice-and-audio",
+    "access"
+  ]
+}

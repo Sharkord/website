@@ -1,0 +1,314 @@
+---
+title: Messages
+description: Send, edit, read, pin and react from a plugin.
+icon: MessageSquare
+---
+
+`ctx.messages` lets a plugin act in text channels on its own behalf. Messages sent this way are authored by the plugin, not by a user: they render with your name and logo and a bot badge, and nobody can edit them in the client.
+
+### Send
+
+```ts
+import type { PluginContext } from "@sharkord/plugin-sdk";
+
+const onLoad = (ctx: PluginContext) => {
+  ctx.events.on("user:joined", async ({ username }) => {
+    const { messageId } = await ctx.messages.send(
+      1,
+      `<p>Welcome, ${username}!</p>`,
+    );
+
+    ctx.logger.debug("sent welcome message", messageId);
+  });
+};
+```
+
+```ts
+send(
+  channelId: number,
+  content: string,
+  options?: {
+    parentMessageId?: number;
+    replyToMessageId?: number;
+    files?: { name: string; data: Uint8Array }[];
+    previews?: boolean;
+    components?: { name: string; props?: Record<string, unknown> }[];
+  }
+): Promise<{ messageId: number }>
+```
+
+- `parentMessageId` posts the message as a thread reply. Threads are one level deep, so the parent cannot itself be a reply.
+- `replyToMessageId` posts it as an inline reply.
+- Both must point at a message in the same channel.
+- `files` attaches uploads, capped by the server's per-message file limit. A message carrying files may have empty content.
+- `previews` controls whether the host looks up the links in the message. On by default.
+- `components` renders components from your client bundle after the text. See [Message Components](#message-components).
+
+### Link Previews
+
+By default the server fetches the URLs in a message and renders link cards, plus an inline image or video for a link that points at one. `previews: false` turns that off, and the message renders exactly as written:
+
+```ts
+await ctx.messages.send(channelId, content, { previews: false });
+```
+
+Worth doing when the message is already formatted the way you want it, or when you would rather the server not fetch the URL at all: a link pulled off an RSS feed or a webhook is a URL you did not choose, and the preview is your server requesting it.
+
+An edit looks the links up again, so pass it there too or a message sent without cards gets them back:
+
+```ts
+await ctx.messages.edit(messageId, content, { previews: false });
+```
+
+### Message Components
+
+A poll, a button row, a scoreboard: some messages are more than text. Attach components from your client bundle and they render after the message's text, for everyone reading it:
+
+```ts
+const { messageId } = await ctx.messages.send(channelId, "<p>Pizza tonight?</p>", {
+  components: [{ name: "poll", props: { options: ["Yes", "No"], votes: { Yes: 0, No: 0 } } }],
+});
+```
+
+Each entry is a `name` from your bundle's `messageComponents` export and the `props` it receives. See [Components](/docs/plugins/client/message-rendering#message-components) for the browser half.
+
+Update them with `setComponents`, which replaces the whole list and, unlike `edit`, does not mark the message as edited. That makes it the call for a poll's counts:
+
+```ts
+await ctx.messages.setComponents(messageId, [
+  { name: "poll", props: { options: ["Yes", "No"], votes: { Yes: 3, No: 1 } } },
+]);
+
+await ctx.messages.setComponents(messageId, null); // removes them
+```
+
+Every client showing the message re-renders it straight away. `edit` changes the text and leaves the components alone.
+
+- At most 5 components per message and 16 KB of props in all. They travel with every message in every page a client loads, so keep the props to what the component needs and put the rest in [storage](/docs/plugins/server/data#storage).
+- Every client that can read the message receives the props. They are not a place for secrets, such as who voted for what in an anonymous poll.
+- Only your own messages can carry them, and only your own bundle renders them.
+- Always write meaningful text. It is what search, notifications and replies show, and all a reader sees when your plugin is disabled or they lack `USE_PLUGINS`.
+
+### Edit, Delete and Read
+
+```ts
+await ctx.messages.edit(messageId, "<p>Updated</p>");
+await ctx.messages.edit(messageId, "<p>Updated</p>", { previews: false });
+await ctx.messages.delete(messageId);
+
+const message = await ctx.messages.get(messageId);
+
+const recent = await ctx.messages.list({ channelId: 1, limit: 50 });
+```
+
+`edit` only works on the plugin's **own** messages; anything else fails with a permission error. `delete` works on **any** message, a user's or another plugin's, so a plugin can moderate. Direct messages between users are the exception: they answer `Message not found`, like every other read or write. Deleting a message also deletes the files attached to it and raises `message:deleted`. Deleting a thread parent also removes reply attachments and raises one event per deleted reply, even for replies included in the same `deleteMany` call. Users cannot edit plugin messages, but a user with `MANAGE_MESSAGES` can delete them.
+
+`deleteMany` deletes up to 100 messages in one call, with the same reach as `delete`. Every id is checked first, so one that does not exist or is out of reach fails the whole call and nothing is deleted. Clients still get one update per message, but the work behind them is shared, so prefer it to a loop of `delete` when clearing a raid:
+
+```ts
+const spam = await ctx.messages.list({ channelId, authorId: raiderId, limit: 100 });
+
+if (spam.length > 0) {
+  await ctx.messages.deleteMany(spam.map(({ id }) => id));
+}
+```
+
+`get` and `list` read any message. `list` returns newest first, at most 100 at a time, and takes `channelId`, `limit`, `before` and `parentMessageId`. Pass `parentMessageId` to read a thread (without it, thread replies are listed alongside everything else), and `before` (the id of the last message you received) to page backwards through history.
+
+### Filtering and Syncing
+
+`list` narrows in the database, so a filter never costs you pages of messages you throw away:
+
+| Option           | Keeps                                                        |
+| ---------------- | ------------------------------------------------------------ |
+| `authorId`       | Messages this user wrote                                     |
+| `pluginAuthorId` | Messages this plugin sent. `ctx.pluginId` finds your own     |
+| `pinned`         | `true` pinned messages only, `false` the rest                |
+| `hasFiles`       | `true` messages with attachments only, `false` the rest      |
+| `after`          | Messages newer than this id, **oldest first**                |
+
+Filters combine, and all of them respect [`userId`](#reading-as-a-user).
+
+`after` is for catching up. Keep the id of the last message you handled, and walk forward from it after a restart instead of paging back through history:
+
+```ts
+let after = await ctx.storage.get<number>("last-seen");
+
+while (after !== undefined) {
+  const page = await ctx.messages.list({ channelId, after, limit: 100 });
+
+  if (page.length === 0) break;
+
+  for (const message of page) await handle(message);
+
+  after = page.at(-1)!.id;
+  await ctx.storage.set("last-seen", after);
+}
+```
+
+Without an `after`, the order stays newest first, so read the latest once with `limit: 1` to get a starting id. `before` and `after` cannot be combined, and both answer `Message not found` for an id that does not exist or is hidden from `userId`.
+
+`pluginAuthorId` is also how a plugin finds what it posted after losing its own state, a poll or a status message to update:
+
+```ts
+const [status] = await ctx.messages.list({ channelId, pluginAuthorId: ctx.pluginId, pinned: true, limit: 1 });
+```
+
+### Reading as a User
+
+A plugin can read every channel, but the person it answers often can't. A `/summarize` run by a member must only summarize what that member can read. Pass their `userId` and the read is narrowed to it:
+
+```ts
+const recent = await ctx.messages.list({ channelId, limit: 50, userId: invoker.userId });
+
+const message = await ctx.messages.get(messageId, { userId: invoker.userId });
+
+const channels = await ctx.channels.list({ userId: invoker.userId });
+const channel = await ctx.channels.get(channelId, { userId: invoker.userId });
+```
+
+The result is what your plugin can see **and** that user can see: private channels they have no access to, and direct messages they are not part of, are left out, including your plugin's own conversations with someone else. `search` and `searchPage` take the same option.
+
+- A hidden channel looks the same as a missing one: `list` returns `[]` and `get` returns `undefined`, so ids can't be probed.
+- A `before` cursor in a channel hidden from the user fails with `Message not found`, like a cursor that doesn't exist.
+- An unknown or banned user can read nothing.
+- Without `userId`, nothing changes: you read with the plugin's own reach.
+
+Pass it whenever what you read ends up in front of a user, in a reply, a component or a page.
+
+### Searching
+
+`search` finds messages whose text contains a query, ignoring case, newest first:
+
+```ts
+const matches = await ctx.messages.search("release notes");
+
+const inOneChannel = await ctx.messages.search("release notes", { channelId: 1, limit: 10 });
+
+const page = await ctx.messages.searchPage("release notes", { userId: invoker.userId });
+
+if (page.truncated) {
+  const next = await ctx.messages.searchPage("release notes", {
+    userId: invoker.userId,
+    before: page.nextBefore,
+  });
+}
+```
+
+Use `searchPage` when you need to know whether the search finished. It accepts the same options as `search` and returns `{ messages, truncated, nextBefore }`. A page can be empty when the scan reaches its limit on matches inside HTML tags. Continue with `nextBefore` while `truncated` is true, keeping the query and filters unchanged. A continuation does not guarantee another match.
+
+The query needs between 2 and 24 characters, otherwise `search` throws. It matches the text people read, not the HTML around it. It returns at most 25 messages at a time, and `before` pages backwards like it does for `list`.
+
+Every channel is searched except direct messages, including the plugin's own conversations: read those with `list`. Search works even when the server has search turned off for users.
+
+When the results are shown to someone, pass their `userId` so only the channels they can read are searched, as with [every read](#reading-as-a-user). Otherwise a member could read messages from channels hidden from them:
+
+```ts
+const visibleToThem = await ctx.messages.search("release notes", { userId: invoker.userId });
+```
+
+An unknown or banned user gets no results.
+
+### Reading Attachments
+
+A message's attachments are in its `files`, and `ctx.files.getPath` turns a file id into the path of the stored file on disk:
+
+```ts
+import fs from "node:fs/promises";
+
+const message = await ctx.messages.get(messageId);
+
+for (const file of message?.files ?? []) {
+  const filePath = await ctx.files.getPath(file.id);
+
+  if (!filePath) continue;
+
+  // read it, stream it, or hand the path to ffmpeg
+  const bytes = await fs.readFile(filePath);
+}
+```
+
+`getPath` returns `undefined` for an id that does not exist. The file belongs to the host: never write to it, and copy it into `dataPath` if you need it after the message is gone, since deleting a message deletes its files. `file.originalName`, `mimeType` and `size` are on the file row already, so check them before reading anything.
+
+It works for any stored file, not only attachments: emojis and avatars have file ids too.
+
+### Pin and React
+
+```ts
+await ctx.messages.pin(messageId);
+await ctx.messages.unpin(messageId);
+
+await ctx.messages.react(messageId, "👍");
+await ctx.messages.unreact(messageId, "👍");
+```
+
+Reacting is done as the plugin, not on a user's behalf, so your reaction sits beside a user's identical emoji as its own. Reacting twice with the same emoji does nothing. Thread replies cannot be pinned.
+
+### Direct Messages
+
+Users can message your plugin the way they message each other. Register a handler, and the plugin shows up next to people when users start a conversation:
+
+```ts
+ctx.dms.onMessage(async ({ channelId, userId, textContent }) => {
+  if (textContent.trim() === "help") {
+    await ctx.messages.send(channelId, "<p>Try <code>status</code>.</p>");
+  }
+});
+```
+
+The handler receives every message a user sends to the plugin, with `messageId`, `channelId`, `userId`, `content`, `textContent`, `parentMessageId`, `replyToMessageId` and `fileIds`. It never receives the plugin's own messages, so answering cannot loop. `onMessage` returns a function that stops listening.
+
+To start a conversation yourself, send to the user:
+
+```ts
+const { channelId, messageId } = await ctx.dms.send(
+  userId,
+  "<p>Your export is ready.</p>"
+);
+```
+
+It takes the same options as `ctx.messages.send`. The conversation is created the first time, and one the user had closed shows up again with the message. It fails when direct messages are disabled on the server, when the user does not exist or is banned, and when the plugin has no `onMessage` handler, since the user has to be able to answer.
+
+A conversation is a normal channel for the plugin it belongs to, so `channelId` works with the rest of `ctx.messages`: `list` reads the history, and `edit`, `delete`, `pin` and `react` work as anywhere else. Sending into it with `ctx.messages.send` follows the same rules as `ctx.dms.send`: it needs an `onMessage` handler, direct messages enabled on the server, and a user who is not banned. Edits and deletions by the user are not reported, since no events fire in direct messages.
+
+To find conversations again, after a restart for instance, `list` pages through the plugin's own and `get` looks up the one with a user. Neither creates anything:
+
+```ts
+let after: number | undefined;
+
+do {
+  const page = await ctx.dms.list({ after });
+
+  for (const { userId, channelId, lastMessageAt } of page) {
+    // ...
+  }
+
+  after = page.at(-1)?.channelId;
+} while (after);
+
+const conversation = await ctx.dms.get(userId); // undefined when there is none
+```
+
+Each conversation has `userId`, `channelId`, `createdAt` and `lastMessageAt`, the time of its newest message from either side, or `null` when it is empty. `list` is ordered by `channelId` and returns at most 100 at a time.
+
+- Only users with `USE_PLUGINS` can open a conversation with a plugin or write in one.
+- A plugin only talks in its own conversations. `ctx.messages.send` refuses a conversation between two users.
+- Once the plugin is disabled or stops listening, users can still read the conversation but not write in it.
+- Direct messages are private. No plugin receives events or runs hooks for them, `ctx.messages` and `ctx.files` answer as if they did not exist, and a conversation with your plugin reaches you only through `onMessage`. Other plugins cannot see it at all.
+
+### Content Format
+
+`content` is HTML, and it is sanitized before it is stored. Only a small set of tags survives:
+
+`p`, `br`, `strong`, `em`, `code`, `pre`, `a`, and `span`/`img` for emoji and mentions.
+
+Everything else, including scripts, styles, and arbitrary attributes, is stripped. A message that ends up empty after sanitizing is rejected unless it carries files.
+
+Wrap your text in `<p>` and escape anything that came from a user before you interpolate it. Sanitizing protects the server, not your formatting.
+
+### Notes
+
+- These calls raise the usual [events](/docs/plugins/server/events), including for your own plugin. Check `pluginId` in your handlers or you can build a loop.
+- Plugin messages **do not** run the [`onBeforeMessageSave` hook](/docs/plugins/server/hooks). A moderation plugin sees what people send, not what plugins send.
+- The plugin must be enabled; calls from a disabled plugin are rejected.
+- `ctx.messages` is also available in `onUnload`, so a plugin can post a goodbye or clean up its own messages on the way out.

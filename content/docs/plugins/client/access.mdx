@@ -1,0 +1,83 @@
+---
+title: Access checks
+description: Show UI only to users who can use it.
+icon: ShieldCheck
+---
+
+### Checking Access
+
+Use these hooks to check the current user's access to a command or action. They follow the grant declared by the plugin and any additional native permission.
+
+```tsx
+import { useCanUseAction } from "@sharkord/plugin-sdk/client";
+import type { TPlugin } from "../types";
+
+const RollButton = () => {
+  const canRoll = useCanUseAction<TPlugin>("roll");
+
+  return (
+    <button disabled={!canRoll} onClick={onRoll}>
+      Roll
+    </button>
+  );
+};
+```
+
+`useCanUseCommand` is the same for a slash command, for UI that lists or offers them. Both fold in `USE_PLUGINS`, so a user without it gets `false` either way, and both take the [contract](/docs/plugins/contract) to autocomplete the name.
+
+<Alert type="attention" title="This is UX, not enforcement">
+  It exists so you can disable a button instead of letting the call fail. The
+  server checks again on every call, and that answer is the one that counts.
+</Alert>
+
+### Plugin permissions
+
+`usePermission(key)` from `@sharkord/plugin-sdk/client` tracks a named grant for the current plugin. It updates when roles or grants change and returns false for unknown keys. Use `useCanUseCommand` or `useCanUseAction` to include an operation's native permission check too.
+
+```tsx
+import { usePermission } from "@sharkord/plugin-sdk/client";
+
+const QueueControls = () => {
+  const canManage = usePermission("manage_queue");
+
+  if (!canManage) return null;
+
+  return <QueueEditor />;
+};
+```
+
+[Declare the key on the server](/docs/plugins/security#plugin-permissions) and enforce it on every handler that changes the queue.
+
+### Channel permissions
+
+`useChannelPermission(channelId, permission)` tracks the current user's access as channel permissions change. It returns `false` if the channel ID is missing, the channel is hidden, or the host does not expose channel permissions.
+
+Sending a message requires both the global and channel-level `SEND_MESSAGES` permissions. This example checks both before enabling the button.
+
+```tsx
+import {
+  ChannelPermission,
+  Permission,
+  useChannelPermission,
+  useStoreSelector,
+} from "@sharkord/plugin-sdk/client";
+
+const SendButton = ({ onSend }: { onSend: () => void }) => {
+  const channelId = useStoreSelector((state) => state.selectedChannelId);
+  const canSend = useStoreSelector((state) =>
+    state.permissions.includes(Permission.SEND_MESSAGES),
+  );
+  const channelAllowsSend = useChannelPermission(
+    channelId,
+    ChannelPermission.SEND_MESSAGES,
+  );
+
+  return (
+    <button disabled={!canSend || !channelAllowsSend} onClick={onSend}>
+      Send
+    </button>
+  );
+};
+```
+
+The server checks permissions again when the action runs.

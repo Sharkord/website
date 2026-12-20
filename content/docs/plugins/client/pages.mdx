@@ -1,0 +1,81 @@
+---
+title: Pages and tabs
+description: Add full-screen pages and admin settings tabs.
+icon: PanelsTopLeft
+---
+
+### Full Screen Pages
+
+A `pages` export adds full-screen pages, each opened from its own button in the left sidebar. One plugin can add as many as it needs.
+
+```tsx
+// src/client/index.ts
+import type { TPluginPages } from "@sharkord/plugin-sdk/client";
+import { Leaderboard } from "./leaderboard";
+import { Supporters } from "./supporters";
+
+const pages: TPluginPages = [
+  { id: "supporters", label: "Supporters <3", component: Supporters },
+  { id: "leaderboard", label: "Leaderboard", component: Leaderboard },
+];
+
+export { pages };
+```
+
+Each page needs a unique `id`, a `label` for its button in the language you ship, and a `component`. A duplicate id or a page missing any of them is dropped with a warning in the browser console. The buttons show in the order you list them.
+
+A page can set an `icon` for its button, rendered at 16 by 16. Without one, the button shows your plugin's logo. The icon is either an image url (http(s), for example one of your own [HTTP routes](/docs/plugins/server/http), or a `data:image/...` url), or a component that draws an svg. A component can use `currentColor` to follow the theme:
+
+```tsx
+const Heart = () => (
+  <svg viewBox="0 0 24 24" fill="currentColor">
+    <path d="M12 21s-7-4.4-9.5-9A5.5 5.5 0 0 1 12 6a5.5 5.5 0 0 1 9.5 6c-2.5 4.6-9.5 9-9.5 9z" />
+  </svg>
+);
+
+const pages: TPluginPages = [
+  { id: "supporters", label: "Supporters <3", component: Supporters, icon: Heart },
+  { id: "stats", label: "Stats", component: Stats, icon: "https://example.com/stats.png" },
+];
+```
+
+An icon that is neither is ignored and the logo shows instead, and a component icon that throws falls back to a generic icon without affecting the rest of the sidebar.
+
+Like every slot, pages render only for users holding `USE_PLUGINS`, and only once you call `ctx.ui.enable()`. Use `ctx.ui.enable({ pages: Permission.MANAGE_MESSAGES })` to set the default visibility of all pages together. Admins can adjust the pages entry in the UI components section.
+
+### Opening a Page with Values
+
+A page component receives a `params` prop with the values it was opened with. `openPluginPage` passes them as a third argument, so a button elsewhere can open a page on one record instead of its start screen:
+
+```tsx
+import { actions, type TPluginPageProps } from "@sharkord/plugin-sdk/client";
+
+const openTask = (taskId: number) =>
+  actions.openPluginPage("example-plugin", "tasks", { taskId: String(taskId) });
+
+const Tasks = ({ params }: TPluginPageProps) => {
+  if (params.taskId) {
+    return <TaskDetails taskId={Number(params.taskId)} />;
+  }
+
+  return <TaskList />;
+};
+```
+
+Values are strings, so convert numbers yourself. A page opened from its sidebar button gets an empty object. Opening a page that is already open with new values re-renders it with the new `params` instead of mounting it again, so state you copied from a value, such as a form field, keeps its old content unless you reset it, for example with `key={params.taskId}` on the part that should start over.
+
+### Admin Tabs
+
+A second export adds your own tabs to the plugin's page in the server settings, beside Settings, Commands and Logs. Only someone who can manage plugins ever sees them.
+
+```tsx
+// src/client/index.ts
+import type { TPluginTabs } from "@sharkord/plugin-sdk/client";
+import { Stats } from "./stats";
+
+const tabs: TPluginTabs = [{ id: "stats", label: "Stats", component: Stats }];
+
+export { tabs };
+```
+
+Each tab needs a unique `id`, a `label` in the language you ship, and a `component`. `settings`, `commands` and `logs` are reserved: a tab claiming one of those, or a duplicate id, is dropped with a warning in the browser console.

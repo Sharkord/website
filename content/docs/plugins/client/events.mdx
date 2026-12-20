@@ -1,0 +1,67 @@
+---
+title: Client events
+description: React to live events in the browser.
+icon: Radio
+---
+
+Use `useClientEvent(name, handler)` to react when something happens. The handler receives live events delivered to this client, including its own messages. Loading history does not replay events. For the current state when a component first mounts, use [useStoreSelector](/docs/plugins/client/basics#reading-state).
+
+```tsx
+import { useClientEvent, useToast, useStoreSelector } from "@sharkord/plugin-sdk/client";
+
+export const Background = () => {
+  const toast = useToast();
+  const channelId = useStoreSelector((state) => state.selectedChannelId);
+
+  useClientEvent("message:created", (message) => {
+    if (message.channelId === channelId) {
+      toast.info("New message in this channel");
+    }
+  });
+
+  return null;
+};
+```
+
+The handler sees the latest props and state. Changing the event name switches the subscription. Unmounting removes it. Each mounted instance gets its own listener, so use [Background](/docs/plugins/client/components#background-component) for a single listener across pages.
+
+TypeScript infers the payload from the name. Import `TPluginClientEvents` from `@sharkord/plugin-sdk/client` to type a separate handler with, for example, `TPluginClientEvents["message:deleted"]`.
+
+| Event | Payload |
+| --- | --- |
+| `message:created`, `message:updated` | Joined message with files and reactions |
+| `message:deleted` | `messageId`, `channelId`, `parentMessageId` (null outside a thread) |
+| `message:typing` | `userId`, `channelId`, optional `parentMessageId` |
+| `message:pinned`, `message:unpinned` | `messageId`, `channelId` |
+| `reaction:added`, `reaction:removed` | `messageId`, `channelId`, `emoji`, and `userId` or `pluginId` for who reacted |
+| `thread:updated` | `parentMessageId`, `channelId`, `replyCount`, `replyUserIds` |
+| `thread:followed`, `thread:unfollowed` | `parentMessageId`, `channelId`. Only for the current user |
+| `channel:created`, `channel:updated` | Channel |
+| `channel:deleted` | `channelId` |
+| `channel:permissions_updated` | `channelId` and the current user's `permissions` in it |
+| `category:created`, `category:updated` | Category |
+| `category:deleted` | `categoryId` |
+| `role:created`, `role:updated` | Role |
+| `role:deleted` | `roleId` |
+| `role:assigned`, `role:removed` | `userId`, `roleId` |
+| `emoji:created`, `emoji:updated` | Custom emoji |
+| `emoji:deleted` | `emojiId` |
+| `user:created`, `user:updated`, `user:joined` | Public user profile. Joining means coming online. |
+| `user:left` | `userId` of the user who went offline |
+| `user:deleted` | `userId`, `deletedUserId` (placeholder account), `isWipe` |
+| `user:joined_voice`, `voice:state_updated` | `channelId`, `userId`, voice `state` |
+| `user:left_voice` | `channelId`, `userId` |
+| `voice:reaction` | `channelId`, `userId`, `emoji` |
+| `connection:lost` | Nothing. The connection dropped and Sharkord is retrying, once per outage |
+| `connection:restored` | Nothing. Sharkord reconnected and rejoined the server |
+| `navigation:changed` | Current `selectedChannelId`, `selectedDmChannelId`, `activeThread`, `activePluginPage`, `threadSidebarOpen` and `voiceChatSidebarOpen` |
+
+Navigation is local to this client. One action can change several selections in sequence. Treat event payloads as read-only.
+
+Reactions and pins reach the client as a new version of the whole message, so `reaction:*` and `message:pinned` are worked out by comparing it with the version the client already had. They fire only for messages this client has loaded, which covers anything on screen. To count every reaction on the server, use the [server events](/docs/plugins/server/events#messages) instead.
+
+`channel:permissions_updated` is about what the current user can do, not the overrides behind it: it fires when a role or override change actually changes their permissions in that channel. `thread:followed` and `thread:unfollowed` are the current user's follow state, however it changed. There is no `thread:created` on the client: watch `message:created` for a `parentMessageId`, or `thread:updated` for the reply count.
+
+No event from a direct message is delivered, whatever its kind.
+
+Components stay mounted while Sharkord reconnects, but nothing reaches them in the meantime: a [push](/docs/plugins/client/basics#receiving-pushes) sent while the user was away is lost, as are the events above. If your component builds its state from pushes, fetch it again on `connection:restored`. When Sharkord gives up reconnecting it leaves the server, and every plugin component unmounts.

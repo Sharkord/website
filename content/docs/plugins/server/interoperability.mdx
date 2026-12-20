@@ -1,0 +1,92 @@
+---
+title: Plugin interoperability
+description: Share functions and events with other server plugins.
+icon: Cable
+---
+
+Use `ctx.api` to call another installed plugin or subscribe to its events. Everything runs inside the same Sharkord server process. The browser has no direct access to these functions.
+
+### Publish an API
+
+A plugin can publish one object of named functions. This example uses a provider called ExamplePlugin with the manifest ID `example-plugin`.
+
+```ts
+import type { PluginContext } from "@sharkord/plugin-sdk";
+
+export const onLoad = (ctx: PluginContext) => {
+  ctx.api.expose({
+    async ping(message: string) {
+      await ctx.api.emit("ping", message);
+
+      return `Pong: ${message}`;
+    },
+  });
+};
+```
+
+Sharkord publishes the API once loading succeeds. Calling `expose` again while the API is published fails. To replace it, call the withdrawal function returned by `expose` first. Withdrawal leaves the rest of the plugin running.
+
+### Consume an optional plugin
+
+Plugins start concurrently. Look up the provider when you need it and handle an absent API. A lookup returns `undefined` if the provider is missing, disabled, still loading, failed to start, or has no exposed API.
+
+```ts
+import type { PluginContext } from "@sharkord/plugin-sdk";
+
+export const onLoad = (ctx: PluginContext) => {
+  ctx.api.onChange(({ pluginId, available }) => {
+    if (pluginId !== "example-plugin") return;
+
+    ctx.logger.log("ExamplePlugin availability changed", available);
+  });
+
+  ctx.api.on<string>("example-plugin", "ping", (message) => {
+    ctx.logger.log("Received a ping", message);
+  });
+
+  ctx.commands.register({
+    name: "ping-example",
+    description: "Ping ExamplePlugin if available.",
+    ephemeral: true,
+    async executes() {
+      const example = ctx.api.get("example-plugin");
+
+      if (!example?.ping) return "ExamplePlugin is unavailable.";
+
+      const reply = await example.ping("Hello");
+
+      return typeof reply === "string" ? reply : "Unexpected reply.";
+    },
+  });
+};
+```
+
+### Optional TypeScript contract
+
+You can call `ctx.api.get("example-plugin")` without importing anything from ExamplePlugin. Method results have type `unknown`. Check that the method exists before calling it, or use `await example?.ping?.("Hello")` when a missing method is fine.
+
+For autocomplete and argument checking, declare the methods you use locally or import a type from a package the provider publishes. Sharkord discovers the running plugin by ID. TypeScript needs the contract at build time.
+
+```ts
+type TExamplePluginApi = {
+  ping: (message: string) => Promise<string>;
+};
+
+const example = ctx.api.get<TExamplePluginApi>("example-plugin");
+const reply = await example?.ping("Hello");
+```
+
+Calls preserve synchronous results, promises and errors. The generic type describes the expected methods at compile time. Sharkord does not validate arguments or results against it at runtime. A saved method throws after withdrawal or after either plugin unloads. Look up the API again after a reload. Calls already in progress can still finish.
+
+### Discovery and events
+
+- `await ctx.api.list()` returns an array of installed plugins. Each entry has `id`, `enabled`, `loaded` and `available`. An enabled plugin can fail to load. A loaded plugin can have no API.
+- `ctx.api.onChange(handler)` reports future API availability changes from other plugins. Use `get` or `list` for current state.
+- `ctx.api.on<T>(pluginId, event, handler)` listens only to that sender. You can subscribe before the sender loads. The subscription survives a sender reload.
+- `await ctx.api.emit(event, payload)` publishes under the sender's own ID after startup. Events reach active listeners only. Each handler has the same timeout and error isolation as server events.
+
+Both subscription methods return an unsubscribe function. Sharkord removes all subscriptions and withdraws the API automatically on unload or failed startup.
+
+### Permissions
+
+Only expose operations you intend every installed server plugin to call. Direct calls share process memory and do not carry a user identity or run command or action permission checks. Keep user-facing entry points behind [commands](/docs/plugins/server/commands) or [actions](/docs/plugins/server/actions) with appropriate permission and channel checks. Validate inputs before performing privileged work. Avoid passing credentials, the entire plugin context or private user data.

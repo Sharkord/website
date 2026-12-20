@@ -3,22 +3,15 @@
   "icon": "Puzzle",
   "pages": [
     "overview",
-    "security",
     "create-plugin",
+    "contract",
     "installation",
     "marketplace",
-    "contract",
-    "commands",
-    "actions",
-    "components",
-    "client-sdk",
-    "events",
-    "settings",
-    "messages",
-    "data",
-    "hooks",
-    "http",
-    "voice",
-    "api-reference"
+    "security",
+    "permissions",
+    "server",
+    "client",
+    "api-reference",
+    "migrations"
   ]
 }
